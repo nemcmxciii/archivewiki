@@ -2,5 +2,5 @@ base   awportfolio
 author ArchiveWiki
 date   2026-12-01
 name   ArchiveWiki Portfolio
-desc   Portfolio record summaries
+desc   Selected credential and residential summaries
 url    https://github.com/nemcmxciii/archivewiki

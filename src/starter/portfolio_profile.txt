@@ -62,7 +62,7 @@ submit "Save employment record"
 <WRAP aw-dos-portfolio-section>
 ===== Education & credentials =====
 
-Add degrees, licenses, certificates, and relevant training. Saved records appear in a table below this form.
+Add degrees, licenses, certificates, and relevant training. The table shows the name, school/issuer, earned/completed date, and expiration/renewal date when present.
 
 <WRAP aw-credential-form>
 <form>
@@ -84,7 +84,7 @@ submit "Save credential"
 </form>
 </WRAP>
 
-{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser&desc}}
+{{awportfolio>credential}}
 </WRAP>
 
 <WRAP aw-dos-portfolio-section>

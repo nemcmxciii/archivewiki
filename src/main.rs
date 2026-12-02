@@ -894,7 +894,7 @@ fn update_theme_cache_seed(wiki: &Path) {
 }
 
 // Starter structure, installed on first run; new pages are added and untouched built-in pages may be refreshed.
-const STARTER_VERSION: u32 = 34;
+const STARTER_VERSION: u32 = 35;
 const STARTER: &[(&str, &str)] = &[
     ("data/pages/start.txt", include_str!("starter/start.txt")),
     ("data/pages/sidebar.txt", include_str!("starter/sidebar.txt")),
@@ -4347,6 +4347,14 @@ fn install_starter(wiki: &Path) -> Result<()> {
                 "{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser&desc}}",
             ),
             (
+                "{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser&desc}}",
+                "{{awportfolio>credential}}",
+            ),
+            (
+                "Add degrees, licenses, certificates, and relevant training. Saved records appear in a table below this form.",
+                "Add degrees, licenses, certificates, and relevant training. The table shows the name, school/issuer, earned/completed date, and expiration/renewal date when present.",
+            ),
+            (
                 "{{topic>portfolio:residential?residence&table&header&firsthl&date&nouser}}",
                 "{{topic>portfolio:residential?residence&table&header&firsthl&date&nouser&desc}}",
             ),
@@ -4559,6 +4567,47 @@ fn upgrade_unmodified_awgenealogy(src: &Path, dst: &Path, target_root: &Path) {
     let _ = fs::remove_dir_all(backup);
 }
 
+const AWPORTFOLIO_V1_FILES: &[(&str, &str)] = &[
+    ("plugin.info.txt", include_str!("starter/legacy/awportfolio_v1/plugin.info.txt")),
+    ("syntax/residential.php", include_str!("starter/legacy/awportfolio_v1/syntax/residential.php")),
+];
+
+/// Upgrade only the original bundled Portfolio summary plugin; preserve locally edited plugin files.
+fn upgrade_unmodified_awportfolio(src: &Path, dst: &Path, target_root: &Path) {
+    if !dst.is_dir() { return; }
+    let mut actual = Vec::new();
+    if !collect_plugin_files(dst, dst, &mut actual) { return; }
+    actual.sort();
+    let mut expected: Vec<PathBuf> = AWPORTFOLIO_V1_FILES.iter().map(|(path, _)| PathBuf::from(*path)).collect();
+    expected.sort();
+    if actual != expected {
+        return;
+    }
+    for (path, shipped) in AWPORTFOLIO_V1_FILES {
+        if fs::read_to_string(dst.join(*path)).map(|current| current != *shipped).unwrap_or(true) {
+            return;
+        }
+    }
+
+    let stage = target_root.join(format!(".awportfolio-update-{}", std::process::id()));
+    let backup = target_root.join(format!(".awportfolio-previous-{}", std::process::id()));
+    if stage.exists() || backup.exists() { return; }
+    if copy_tree(src, &stage, Path::new(""), &[]).is_err() {
+        let _ = fs::remove_dir_all(&stage);
+        return;
+    }
+    if fs::rename(dst, &backup).is_err() {
+        let _ = fs::remove_dir_all(&stage);
+        return;
+    }
+    if fs::rename(&stage, dst).is_err() {
+        let _ = fs::rename(&backup, dst);
+        let _ = fs::remove_dir_all(&stage);
+        return;
+    }
+    let _ = fs::remove_dir_all(backup);
+}
+
 fn install_plugins(l: &Layout) {
     let Ok(rd) = fs::read_dir(&l.bundle_plugins) else { return };
     let offered_file = l.wiki.join(".archivewiki-plugins");
@@ -4578,6 +4627,8 @@ fn install_plugins(l: &Layout) {
         if offered.contains(&name) {
             if name == "awgenealogy" {
                 upgrade_unmodified_awgenealogy(&e.path(), &target_root.join(&name), &target_root);
+            } else if name == "awportfolio" {
+                upgrade_unmodified_awportfolio(&e.path(), &target_root.join(&name), &target_root);
             }
             continue;
         }
@@ -4588,6 +4639,8 @@ fn install_plugins(l: &Layout) {
         }
         if name == "awgenealogy" {
             upgrade_unmodified_awgenealogy(&e.path(), &dst, &target_root);
+        } else if name == "awportfolio" {
+            upgrade_unmodified_awportfolio(&e.path(), &dst, &target_root);
         }
         offered.push(name);
         changed = true;
@@ -6683,6 +6736,60 @@ mod tests {
     }
 
     #[test]
+    fn awportfolio_plugin_upgrade_replaces_only_the_original_plugin() {
+        let root = std::env::temp_dir().join(format!("archivewiki-awportfolio-upgrade-{}", super::random_token()));
+        let source = root.join("bundle/awportfolio");
+        let plugin_root = root.join("wiki/lib/plugins");
+        let original = plugin_root.join("awportfolio");
+        let customized = plugin_root.join("awportfolio-customized");
+        std::fs::create_dir_all(source.join("syntax")).unwrap();
+        std::fs::create_dir_all(original.join("syntax")).unwrap();
+        std::fs::create_dir_all(customized.join("syntax")).unwrap();
+
+        for plugin in [&original, &customized] {
+            std::fs::write(
+                plugin.join("plugin.info.txt"),
+                include_str!("starter/legacy/awportfolio_v1/plugin.info.txt"),
+            )
+            .unwrap();
+            std::fs::write(
+                plugin.join("syntax/residential.php"),
+                include_str!("starter/legacy/awportfolio_v1/syntax/residential.php"),
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            customized.join("syntax/residential.php"),
+            format!(
+                "{}\n// customized locally\n",
+                include_str!("starter/legacy/awportfolio_v1/syntax/residential.php")
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            source.join("plugin.info.txt"),
+            include_str!("../vendor/plugins/awportfolio/plugin.info.txt"),
+        )
+        .unwrap();
+        std::fs::write(
+            source.join("syntax/records.php"),
+            include_str!("../vendor/plugins/awportfolio/syntax/records.php"),
+        )
+        .unwrap();
+
+        super::upgrade_unmodified_awportfolio(&source, &original, &plugin_root);
+        super::upgrade_unmodified_awportfolio(&source, &customized, &plugin_root);
+
+        assert!(original.join("syntax/records.php").exists());
+        assert!(!original.join("syntax/residential.php").exists());
+        assert!(!customized.join("syntax/records.php").exists());
+        assert!(std::fs::read_to_string(customized.join("syntax/residential.php"))
+            .unwrap()
+            .contains("// customized locally"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn unique_path_keeps_existing_backup_intact() {
         let dir = std::env::temp_dir().join(format!("archivewiki-unique-path-{}", super::random_token()));
         std::fs::create_dir(&dir).unwrap();
@@ -6872,14 +6979,14 @@ mod tests {
         assert!(profile.contains("===== Residential history ====="));
         assert!(profile.contains("action template portfolio:employment:entry_template"));
         assert!(profile.contains("{{topic>portfolio:employment?employment&table&header&firsthl&date&nouser&desc}}"));
-        assert!(profile.contains("{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser&desc}}"));
+        assert!(profile.contains("{{awportfolio>credential}}"));
         assert!(profile.contains("{{awportfolio>residential}}"));
         assert!(profile.contains("The table shows each address and its move-in/move-out dates"));
         assert!(std::fs::read_to_string(pages.join("portfolio/employment.txt"))
             .unwrap()
             .contains("[[portfolio:profile|Open your professional profile]]"));
         assert_eq!(std::fs::read_to_string(saved_job).unwrap(), "====== My saved job ======\n");
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "34");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "35");
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -6907,13 +7014,13 @@ mod tests {
 
         let profile = std::fs::read_to_string(pages.join("portfolio/profile.txt")).unwrap();
         assert!(profile.contains("{{topic>portfolio:employment?employment&table&header&firsthl&date&nouser&desc}}"));
-        assert!(profile.contains("{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser&desc}}"));
+        assert!(profile.contains("{{awportfolio>credential}}"));
         assert!(profile.contains("{{awportfolio>residential}}"));
         assert!(std::fs::read_to_string(pages.join("portfolio/residential/entry_template.txt"))
             .unwrap()
             .contains("====== @@Street address@@ — @@City, state, ZIP@@ ======"));
         assert_eq!(std::fs::read_to_string(saved_residence).unwrap(), "====== My saved residence ======\n");
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "34");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "35");
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -6935,13 +7042,13 @@ mod tests {
         let profile = std::fs::read_to_string(pages.join("portfolio/profile.txt")).unwrap();
         assert!(profile.contains("In this profile, use the page's **Edit** button"));
         assert!(profile.contains("{{topic>portfolio:employment?employment&table&header&firsthl&date&nouser&desc}}"));
-        assert!(profile.contains("{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser&desc}}"));
+        assert!(profile.contains("{{awportfolio>credential}}"));
         assert!(profile.contains("{{awportfolio>residential}}"));
         assert_eq!(
             std::fs::read_to_string(saved_job).unwrap(),
             "====== Acme — Archivist ======\n\n| Employer | Acme |\n| Job title | Archivist |\n"
         );
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "34");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "35");
         std::fs::remove_dir_all(support).unwrap();
     }
 
