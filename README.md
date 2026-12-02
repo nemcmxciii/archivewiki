@@ -257,13 +257,15 @@ bash scripts/fetch-deps.sh
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 bash scripts/test-router.sh
+php scripts/test-awportfolio.php
 resources/php -l src/router.php
 bash scripts/bundle.sh
 ```
 
-`scripts/test-router.sh` exercises the loopback router's normal session protection and password-reset exception. The build workflow runs
-this integration check after fetching PHP. The bundled router is compiled into the app, so source changes do not affect an already-installed
-copy: rebuild the `.app`/`.dmg` and replace the old app to use them.
+`scripts/test-router.sh` exercises the loopback router's normal session protection and password-reset exception.
+`scripts/test-awportfolio.php` checks the Portfolio record summaries. The build workflow runs the router integration check after
+fetching PHP. The bundled router is compiled into the app, so source changes do not affect an already-installed copy:
+rebuild the `.app`/`.dmg` and replace the old app to use them.
 
 ## Notes
 - Plugins/templates can be installed from the DokuWiki admin UI or by dropping them in `wiki/lib/plugins/`.

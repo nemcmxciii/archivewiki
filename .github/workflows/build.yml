@@ -22,6 +22,8 @@ jobs:
           bash -n "Build ArchiveWiki.command"
       - name: Test genealogy workflows
         run: php scripts/test-genealogy.php
+      - name: Test Portfolio summaries
+        run: php scripts/test-awportfolio.php
       - name: Verify lockfile
         run: cargo test --locked
       - name: Check formatting

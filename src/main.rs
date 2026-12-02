@@ -4577,13 +4577,24 @@ const AWPORTFOLIO_V2_FILES: &[(&str, &str)] = &[
     ("syntax/records.php", include_str!("starter/legacy/awportfolio_v2/syntax/records.php")),
 ];
 
+const AWPORTFOLIO_V3_FILES: &[(&str, &str)] = &[
+    ("plugin.info.txt", include_str!("starter/legacy/awportfolio_v3/plugin.info.txt")),
+    ("syntax/records.php", include_str!("starter/legacy/awportfolio_v3/syntax/records.php")),
+];
+
 /// Upgrade only the original bundled Portfolio summary plugin; preserve locally edited plugin files.
 fn upgrade_unmodified_awportfolio(src: &Path, dst: &Path, target_root: &Path) {
     if !dst.is_dir() { return; }
     let mut actual = Vec::new();
     if !collect_plugin_files(dst, dst, &mut actual) { return; }
     actual.sort();
-    let unchanged = [AWPORTFOLIO_V1_FILES, AWPORTFOLIO_V2_FILES].iter().any(|snapshot| {
+    let unchanged = [
+        AWPORTFOLIO_V1_FILES,
+        AWPORTFOLIO_V2_FILES,
+        AWPORTFOLIO_V3_FILES,
+    ]
+    .iter()
+    .any(|snapshot| {
         let mut expected: Vec<PathBuf> = snapshot.iter().map(|(path, _)| PathBuf::from(*path)).collect();
         expected.sort();
         actual == expected
@@ -6761,6 +6772,7 @@ mod tests {
         for (version, snapshot) in [
             ("v1", super::AWPORTFOLIO_V1_FILES),
             ("v2", super::AWPORTFOLIO_V2_FILES),
+            ("v3", super::AWPORTFOLIO_V3_FILES),
         ] {
             let original = plugin_root.join(format!("awportfolio-{version}"));
             std::fs::create_dir_all(&original).unwrap();
@@ -6776,14 +6788,14 @@ mod tests {
 
         let customized = plugin_root.join("awportfolio-customized");
         std::fs::create_dir_all(customized.join("syntax")).unwrap();
-        for (path, contents) in super::AWPORTFOLIO_V2_FILES {
+        for (path, contents) in super::AWPORTFOLIO_V3_FILES {
             let path = customized.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, contents).unwrap();
         }
         std::fs::write(
             customized.join("syntax/records.php"),
-            format!("{}\n// customized locally\n", include_str!("starter/legacy/awportfolio_v2/syntax/records.php")),
+            format!("{}\n// customized locally\n", include_str!("starter/legacy/awportfolio_v3/syntax/records.php")),
         )
         .unwrap();
         super::upgrade_unmodified_awportfolio(&source, &customized, &plugin_root);

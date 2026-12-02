@@ -60,11 +60,11 @@ class syntax_plugin_awportfolio_records extends SyntaxPlugin
         $fields = $this->recordFields($id);
 
         $address = implode(', ', array_filter([
-            $fields['Street address'] ?? '',
-            $fields['Unit or apartment'] ?? '',
-            $fields['City, state, ZIP'] ?? '',
+            $this->cleanValue($fields['Street address'] ?? ''),
+            $this->cleanValue($fields['Unit or apartment'] ?? ''),
+            $this->cleanValue($fields['City, state, ZIP'] ?? ''),
         ], static fn($value) => $value !== ''));
-        $dates = $fields['Dates lived here'] ?? '';
+        $dates = $this->dateRange($fields['Dates lived here'] ?? '');
 
         return trim($address . ($dates !== '' ? ' — ' . $dates : ''));
     }
@@ -79,10 +79,26 @@ class syntax_plugin_awportfolio_records extends SyntaxPlugin
             'Date earned or completed' => 'Earned/completed',
             'Expiration or renewal date' => 'Expiration/renewal',
         ] as $field => $label) {
-            $value = trim($fields[$field] ?? '');
+            $value = $this->cleanValue($fields[$field] ?? '');
             if ($value !== '') $summary[] = $label . ': ' . $value;
         }
         return implode(' · ', $summary);
+    }
+
+    private function cleanValue($value)
+    {
+        $value = trim($value);
+        if ($value === '00/0000' || (str_starts_with($value, '@@') && str_ends_with($value, '@@'))) {
+            return '';
+        }
+        return $value;
+    }
+
+    private function dateRange($value)
+    {
+        $parts = preg_split('/\s+–\s+/u', trim($value));
+        $dates = array_map(fn($date) => $this->cleanValue($date), $parts);
+        return implode(' – ', array_filter($dates, static fn($date) => $date !== ''));
     }
 
     private function recordFields($id)
