@@ -54,7 +54,7 @@ const FAVICON_ICO: &[u8] = include_bytes!("../assets/branding/favicon.ico");
 const TOUCH_ICON_PNG: &[u8] = include_bytes!("../assets/branding/apple-touch-icon.png");
 // logo.png is wide (disc + "ArchiveWiki" wordmark, 2x for Retina). DokuWiki would draw it at native size, so
 // this rule shows it 64px high, and keeps the wiki title text only for screen readers (the wordmark replaces it).
-const BRANDING_VERSION: u32 = 9;
+const BRANDING_VERSION: u32 = 13;
 const LOGO_DARK_PNG: &[u8] = include_bytes!("../assets/branding/logo_dark.png");
 const THEME_CSS: &str = include_str!("theme.css");
 const LEGACY_THEME_CSS_V3: &str = r#"/* ArchiveWiki theme v3: system font, and dark mode that follows macOS (or View > Appearance) */
@@ -452,11 +452,62 @@ const BROKEN_JOURNAL_BUTTON_CARDS_CSS: &str = r#"
 @media (prefers-reduced-motion: reduce) { .wrap_aw-journal-actions .wrap_aw-journal-action { transition: none; } }
 "#;
 
+fn legacy_theme_css_v11() -> String {
+    THEME_CSS
+        .replacen(
+            "  html {\n    min-height: 100%;",
+            "@media screen {\n  html {\n    min-height: 100%;",
+            1,
+        )
+        .replacen(
+            "  }\n\n@media (prefers-color-scheme: dark) {",
+            "  }\n}\n\n@media screen and (prefers-color-scheme: dark) {",
+            1,
+        )
+        .replacen(
+            "  html[data-aw-theme=\"dark\"] {",
+            "@media screen {\n  html[data-aw-theme=\"dark\"] {",
+            1,
+        )
+        + "}\n"
+}
+
+fn legacy_theme_css_v12() -> String {
+    let mut legacy = THEME_CSS.to_owned();
+    legacy.push_str("}\n");
+    legacy
+}
+
 fn update_theme_css(existing: &str) -> String {
     let updated = existing
         .replace(LEGACY_THEME_CSS_V3, "")
+        .replace("width: min(20em, 100%);", "box-sizing: border-box;\n    width: 20em;\n    max-width: 100%;")
+        .replace(&legacy_theme_css_v11(), "")
+        .replace(&legacy_theme_css_v12(), "")
         .replace(THEME_CSS, "");
     format!("{updated}\n{THEME_CSS}")
+}
+
+fn theme_cache_seed_content(existing: &str, version: u32) -> String {
+    let marker = format!("; ArchiveWiki theme cache revision {version}");
+    if existing.lines().any(|line| line.trim() == marker) {
+        return existing.to_owned();
+    }
+
+    let separator = if existing.is_empty() || existing.ends_with('\n') { "" } else { "\n" };
+    format!("{existing}{separator}{marker}\n")
+}
+
+fn update_theme_cache_seed(wiki: &Path) {
+    let path = wiki.join("conf").join("tpl").join("dokuwiki").join("style.ini");
+    if fs::create_dir_all(path.parent().unwrap_or(wiki)).is_err() {
+        return;
+    }
+    let existing = fs::read_to_string(&path).unwrap_or_default();
+    let updated = theme_cache_seed_content(&existing, BRANDING_VERSION);
+    if updated != existing {
+        let _ = fs::write(path, updated);
+    }
 }
 
 // Starter structure, installed on first run; new pages are added and untouched built-in pages may be refreshed.
@@ -3583,6 +3634,7 @@ fn install_branding(wiki: &Path) {
     }
     if have < BRANDING_VERSION {
         text = update_theme_css(&text);
+        update_theme_cache_seed(wiki);
     }
     let _ = fs::write(&css, text);
     let _ = fs::write(&marker, BRANDING_VERSION.to_string());
@@ -6092,16 +6144,32 @@ mod tests {
 
     #[test]
     fn theme_upgrade_replaces_app_css_and_preserves_user_styles() {
+        let legacy_v11 = super::legacy_theme_css_v11().replace(
+            "box-sizing: border-box;\n    width: 20em;\n    max-width: 100%;",
+            "width: min(20em, 100%);",
+        );
         let existing = format!(
-            "/* User CSS before the app theme */\n{0}\n/* User CSS after the app theme */",
-            super::LEGACY_THEME_CSS_V3
+            "/* User CSS before the app theme */\n{0}\n{1}\n{2}\n/* User CSS after the app theme */",
+            legacy_v11,
+            super::legacy_theme_css_v11(),
+            super::legacy_theme_css_v12()
         );
         let updated = super::update_theme_css(&existing);
         assert!(updated.contains("/* User CSS before the app theme */"));
         assert!(updated.contains("/* User CSS after the app theme */"));
-        assert!(!updated.contains(super::LEGACY_THEME_CSS_V3));
+        assert!(!updated.contains("width: min(20em, 100%);"));
         assert_eq!(updated.matches(super::THEME_CSS).count(), 1);
         assert_eq!(super::update_theme_css(&updated).matches(super::THEME_CSS).count(), 1);
+    }
+
+    #[test]
+    fn theme_cache_seed_preserves_template_settings_and_is_versioned() {
+        let existing = "[stylesheets]\nlocal.css = screen\n";
+        let seeded = super::theme_cache_seed_content(existing, 11);
+        assert!(seeded.starts_with(existing));
+        assert!(seeded.contains("; ArchiveWiki theme cache revision 11"));
+        assert_eq!(super::theme_cache_seed_content(&seeded, 11), seeded);
+        assert!(super::theme_cache_seed_content(&seeded, 12).contains("; ArchiveWiki theme cache revision 12"));
     }
 
     #[test]
