@@ -46,7 +46,8 @@ curl https://sh.rustup.rs -sSf | sh                      # once, if Rust isn't i
 ./scripts/bundle.sh
 open "dist/ArchiveWiki.app"
 ```
-Optional: put a 1024×1024 `assets/icon.png` in place before bundling for an app icon.
+The repository includes a DOS-themed 1024×1024 app icon at `assets/icon.png`. Replace it with a custom 1024×1024 PNG
+before bundling to use a different app icon; rerunning the branding generator restores the DOS-themed version.
 DokuWiki comes from `vendor/dokuwiki.tar` (release "Mort" 2026-07-14c, requires PHP 8.2+). To use a different release,
 update the pinned version and checksum, replace that tar (top folder `dokuwiki/`), and delete `resources/dokuwiki`.
 If the tar is absent, the script downloads the release pinned in `dependencies.lock`.

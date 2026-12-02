@@ -24,6 +24,7 @@ if [ -f assets/icon.png ]; then   # optional: 1024x1024 PNG
     sips -z $((sz*2)) $((sz*2)) assets/icon.png --out "$S/icon_${sz}x${sz}@2x.png" >/dev/null
   done
   iconutil -c icns "$S" -o "$APP/Contents/Resources/AppIcon.icns"
+  rm -rf "$S"
   ICON_KEY="<key>CFBundleIconFile</key><string>AppIcon</string>"
 fi
 
@@ -53,5 +54,6 @@ STAGE=build/dmg; rm -rf "$STAGE"; mkdir -p "$STAGE"
 ditto "$APP" "$STAGE/ArchiveWiki.app"
 ln -s /Applications "$STAGE/Applications"
 hdiutil create -volname "ArchiveWiki" -srcfolder "$STAGE" -ov -format UDZO "dist/ArchiveWiki.dmg" >/dev/null
+rm -rf "$STAGE"
 echo "Built: $APP"
 echo "       dist/ArchiveWiki.dmg"
