@@ -67,7 +67,10 @@ overrides.
 
 ## How it works
 - `Contents/Resources/{php,dokuwiki}` ship inside the .app (pristine, read-only).
-- ArchiveWiki prepares the local PHP and DokuWiki files before showing its welcome screen, so first launch or an update may take a little time. The screen offers **Log in to an existing wiki**, **Create a new wiki**, **Import a backup as a new wiki**, **Continue with the last wiki**, and **Quit**. "Existing wiki" means a local ArchiveWiki profile on this Mac; connecting to a hosted DokuWiki is not supported.
+- ArchiveWiki prepares the local PHP and DokuWiki files before showing its welcome screen, so first launch or an update may take a
+  little time. The context-aware screen offers **Create your first wiki** or **Import a backup** on first launch; afterwards it
+  adapts to the local profiles to continue with the active wiki, open another, resume setup, create, or import. Opening a wiki
+  prompts for sign-in only if its access policy requires it. Hosted DokuWiki sites are not supported.
 - The first setup opens DokuWiki's wizard. It creates an administrator account and lets you choose who can read and edit. After setup, ArchiveWiki removes `install.php` and applies offline-friendly defaults (no DokuWiki update check, plain `doku.php?id=` URLs). Home offers simple starting steps. **Wiki pages and media live in each profile's `wiki/data/` folder.**
 - **File → Manage Wikis** lets you create, import, switch, and rename wikis, or delete an inactive custom wiki. Deletion permanently removes that wiki's pages and settings, but keeps its existing backup archives in Documents. The built-in Default Wiki is protected, and you must switch away from a wiki before deleting it. Renaming also updates its backup folder. Only one wiki is open at a time; switching reopens the app, and each wiki has separate DokuWiki login sessions and recent pages.
 - The original wiki remains at `~/Library/Application Support/ArchiveWiki/wiki/`; additional profile data is stored under `~/Library/Application Support/ArchiveWiki/wikis/`. App-wide preferences and the PHP runtime are shared.

@@ -701,14 +701,16 @@ const STARTUP_HTML: &str = r##"<!doctype html>
     grid-template-columns: 2.5rem 1fr;
     align-items: center;
     gap: 10px;
-    min-height: 48px;
-    padding: 8px 12px;
+    min-height: 64px;
+    padding: 9px 12px;
     border: 2px outset var(--aw-dos-gray);
     background: var(--aw-dos-action);
     color: var(--aw-dos-action-text);
     font-weight: 700;
     text-decoration: none;
   }
+  .aw-dos-action-copy { display: grid; gap: 3px; }
+  .aw-dos-action-copy small { color: var(--aw-dos-muted); font-size: .78rem; font-weight: 400; line-height: 1.4; }
   nav a:hover { background: var(--aw-dos-light-gray); }
   nav a:focus-visible { outline: 3px solid var(--aw-dos-cyan); outline-offset: 2px; }
   nav a.primary {
@@ -719,6 +721,7 @@ const STARTUP_HTML: &str = r##"<!doctype html>
   nav a.primary:hover { background: var(--aw-dos-blue); }
   .aw-dos-key { color: var(--aw-dos-key); }
   nav a.primary .aw-dos-key { color: var(--aw-dos-primary-key); }
+  nav a.primary .aw-dos-action-copy small { color: inherit; opacity: .88; }
   .aw-dos-note {
     display: block;
     padding: 11px 22px;
@@ -728,6 +731,8 @@ const STARTUP_HTML: &str = r##"<!doctype html>
     font-size: .8rem;
     line-height: 1.45;
   }
+  .aw-dos-quit { display: inline-block; margin-top: 6px; color: var(--aw-dos-title); font-weight: 700; }
+  .aw-dos-quit:focus-visible { outline: 3px solid var(--aw-dos-cyan); outline-offset: 2px; }
   @media (prefers-color-scheme: dark) {
     html:not([data-aw-theme="light"]) {
       color-scheme: dark;
@@ -778,19 +783,135 @@ const STARTUP_HTML: &str = r##"<!doctype html>
   <section class="aw-dos-panel">
   <div class="aw-dos-eyebrow">LOCAL ARCHIVE WORKSTATION</div>
   <h1>Welcome to ArchiveWiki</h1>
-  <p>Choose an existing wiki on this Mac, or start a separate one.</p>
+  <p>__STARTUP_INTRO__</p>
   <nav aria-label="Wiki actions">
-    <a class="primary" href="archivewiki://startup/login"><span class="aw-dos-key">01</span><span>Log in to an existing wiki</span></a>
-    <a href="archivewiki://startup/create"><span class="aw-dos-key">02</span><span>Create a new wiki</span></a>
-    <a href="archivewiki://startup/import"><span class="aw-dos-key">03</span><span>Import a backup as a new wiki</span></a>
-    <a href="archivewiki://startup/continue"><span class="aw-dos-key">04</span><span>Continue with the last wiki</span></a>
-    <a href="archivewiki://startup/quit"><span class="aw-dos-key">05</span><span>Quit ArchiveWiki</span></a>
+    __STARTUP_ACTIONS__
   </nav>
   </section>
-  <small class="aw-dos-note">Existing wiki means a wiki stored on this Mac. Connecting to a hosted wiki is not supported yet.</small>
+  <small class="aw-dos-note">Wikis are stored on this Mac. Sign-in may be required after opening one. Imported backups are added as separate wikis. Hosted wikis are not supported.
+    <br><a class="aw-dos-quit" href="archivewiki://startup/quit">Quit ArchiveWiki</a>
+  </small>
 </main>
 </body>
 </html>"##;
+
+fn escape_startup_html(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+fn append_startup_action(
+    actions: &mut Vec<String>,
+    action: &str,
+    label: &str,
+    help: &str,
+    primary: bool,
+) {
+    let number = actions.len() + 1;
+    let class = if primary { "primary" } else { "" };
+    actions.push(format!(
+        "<a class=\"{class}\" href=\"archivewiki://startup/{}\"><span class=\"aw-dos-key\">{number:02}</span><span class=\"aw-dos-action-copy\"><strong>{}</strong><small>{}</small></span></a>",
+        escape_startup_html(action),
+        escape_startup_html(label),
+        escape_startup_html(help),
+    ));
+}
+
+fn startup_html(active: &WikiProfile, profiles: &[WikiProfile]) -> String {
+    let active_configured = active.wiki.join("conf/local.php").is_file();
+    let any_configured = profiles
+        .iter()
+        .any(|profile| profile.wiki.join("conf/local.php").is_file());
+    let has_other_profiles = profiles.iter().any(|profile| profile.id != active.id);
+    let first_launch = !any_configured && !has_other_profiles;
+    let mut actions = Vec::new();
+    let intro = if active_configured {
+        append_startup_action(
+            &mut actions,
+            "continue",
+            &format!("Continue with {}", active.name),
+            "Return to the wiki you last used.",
+            true,
+        );
+        if has_other_profiles {
+            append_startup_action(
+                &mut actions,
+                "open",
+                "Open a different wiki",
+                "Choose another wiki stored on this Mac.",
+                false,
+            );
+        }
+        "Your wiki is ready. Continue where you left off or choose another."
+    } else if any_configured {
+        append_startup_action(
+            &mut actions,
+            "open",
+            "Open an existing wiki",
+            "Choose a saved wiki on this Mac.",
+            true,
+        );
+        append_startup_action(
+            &mut actions,
+            "continue",
+            &format!("Finish setting up {}", active.name),
+            "Continue setup for this wiki.",
+            false,
+        );
+        "Choose a saved wiki, or finish setting up this one."
+    } else if has_other_profiles {
+        append_startup_action(
+            &mut actions,
+            "continue",
+            &format!("Continue setting up {}", active.name),
+            "Resume setup for this wiki.",
+            true,
+        );
+        append_startup_action(
+            &mut actions,
+            "open",
+            "Open another wiki",
+            "Choose another saved wiki on this Mac.",
+            false,
+        );
+        "Continue a saved setup, or start a separate wiki."
+    } else {
+        append_startup_action(
+            &mut actions,
+            "create",
+            "Create your first wiki",
+            "Name your archive and choose its access settings.",
+            true,
+        );
+        "Create a local wiki or import a backup to get started."
+    };
+
+    if !first_launch {
+        append_startup_action(
+            &mut actions,
+            "create",
+            "Create another wiki",
+            "Start a separate wiki with its own pages and settings.",
+            false,
+        );
+    }
+    append_startup_action(
+        &mut actions,
+        "import",
+        "Import a backup",
+        "Add it as a new wiki without replacing your existing wikis.",
+        false,
+    );
+
+    STARTUP_HTML
+        .replace("__STARTUP_INTRO__", &escape_startup_html(intro))
+        .replace("__STARTUP_ACTIONS__", &actions.join("\n    "))
+}
+
 const JOURNAL_BUTTONS_CSS: &str = r#"
 /* ArchiveWiki journal action buttons */
 .wrap_aw-journal-actions { display: flex; flex-wrap: wrap; gap: .7rem; margin: 1.2rem 0; }
@@ -4711,7 +4832,7 @@ fn startup_action(url: &str, startup_page: bool) -> Option<&str> {
         return None;
     }
     let action = url.strip_prefix("archivewiki://startup/")?;
-    matches!(action, "login" | "create" | "import" | "continue" | "quit").then_some(action)
+    matches!(action, "open" | "create" | "import" | "continue" | "quit").then_some(action)
 }
 
 fn initial_wiki_route(configured: bool, login: bool) -> &'static str {
@@ -6144,10 +6265,9 @@ fn run() -> Result<()> {
     let open_selected = args.iter().any(|arg| arg == "--open-selected");
     let login = open_selected && args.iter().any(|arg| arg == "--login");
     let mut layout = Layout::discover()?;
-    if open_selected {
-        let profile = active_wiki_profile(&layout.support)?;
-        layout = layout.for_profile(&profile);
-    }
+    let startup_profile = active_wiki_profile(&layout.support)?;
+    let startup_profiles = wiki_profiles(&layout.support)?;
+    layout = layout.for_profile(&startup_profile);
     kill_stale(&layout.pidfile);
     sync_php(&layout.bundle_php, &layout.php)?;
     install_auth_helper(&layout);
@@ -6206,6 +6326,7 @@ fn run() -> Result<()> {
     let nav_origin = origin.clone();
     let popup_origin = origin.clone();
     let startup_page = !open_selected;
+    let welcome_html = startup_html(&startup_profile, &startup_profiles);
     let appearance_script = appearance_script(&appearance_mode(&layout));
     let initialization_script = if open_selected {
         format!("{appearance_script}{}", app_ui_script(&layout))
@@ -6250,7 +6371,7 @@ fn run() -> Result<()> {
     let webview_builder = if open_selected {
         webview_builder.with_url(if login { login_url(&layout, &origin) } else { start_url(&layout, &origin) })
     } else {
-        webview_builder.with_html(STARTUP_HTML)
+        webview_builder.with_html(&welcome_html)
     };
     let webview = webview_builder
         .build(&window)?;
@@ -6289,7 +6410,7 @@ fn run() -> Result<()> {
                 "continue" => {
                     let _ = webview.load_url(&start_url(&layout, &origin));
                 }
-                "login" => choose_existing_wiki_flow(&layout, &update_proxy),
+                "open" => choose_existing_wiki_flow(&layout, &update_proxy),
                 "create" => {
                     if let Err(e) = create_wiki_flow(&layout, &update_proxy, false, true) {
                         alert(&format!("The new wiki could not be started.\n\n{e:#}"));
@@ -6308,10 +6429,10 @@ fn run() -> Result<()> {
             },
             Event::UserEvent(UserEvent::StartupProfileSelected(result)) => match result {
                 Ok(Some(profile)) if profile.id == layout.profile_id => {
-                    let _ = webview.load_url(&login_url(&layout, &origin));
+                    let _ = webview.load_url(&start_url(&layout, &origin));
                 }
                 Ok(Some(profile)) => {
-                    if let Err(e) = reopen_profile(&layout, &profile, true, port, &mut server, control_flow) {
+                    if let Err(e) = reopen_profile(&layout, &profile, false, port, &mut server, control_flow) {
                         alert(&format!("The selected wiki could not be opened.\n\n{e:#}"));
                     }
                 }
@@ -6693,8 +6814,8 @@ mod tests {
     use super::{
         active_wiki_profile, app_path, delete_wiki_profile, initial_wiki_route, install_starter, profile_session_name,
         journal_prompts_storage_key, pending_journal_prompt_storage_key, plugin_matches_hash_snapshot,
-        recent_pages_storage_key, release_asset_sha256_from_json, rename_wiki_profile, startup_action, unique_path,
-        validate_wiki_name, wiki_profiles, wiki_url_with_session_token, APP_UI_SCRIPT, STARTUP_HTML,
+        recent_pages_storage_key, release_asset_sha256_from_json, rename_wiki_profile, startup_action, startup_html,
+        unique_path, validate_wiki_name, wiki_profiles, wiki_url_with_session_token, APP_UI_SCRIPT, WikiProfile,
     };
 
     #[test]
@@ -7078,17 +7199,57 @@ mod tests {
 
     #[test]
     fn startup_screen_actions_are_recognized_without_accepting_other_custom_urls() {
-        assert_eq!(startup_action("archivewiki://startup/login", true), Some("login"));
+        assert_eq!(startup_action("archivewiki://startup/open", true), Some("open"));
         assert_eq!(startup_action("archivewiki://startup/create", true), Some("create"));
         assert_eq!(startup_action("archivewiki://startup/continue", true), Some("continue"));
         assert_eq!(startup_action("archivewiki://startup/unknown", true), None);
         assert_eq!(startup_action("https://example.com/", true), None);
         assert_eq!(startup_action("archivewiki://startup/quit", false), None);
-        assert!(STARTUP_HTML.contains("Log in to an existing wiki"));
-        assert!(STARTUP_HTML.contains("Create a new wiki"));
-        assert!(STARTUP_HTML.contains("class=\"aw-dos-window\""));
-        assert!(STARTUP_HTML.contains("--aw-dos-blue: #0000aa"));
-        assert!(STARTUP_HTML.contains("html[data-aw-theme=\"dark\"]"));
+    }
+
+    #[test]
+    fn startup_menu_adapts_to_profile_state_and_escapes_wiki_names() {
+        let root = std::env::temp_dir().join(format!("archivewiki-startup-menu-{}", super::random_token()));
+        let default = WikiProfile {
+            id: "default".to_owned(),
+            name: "Default Wiki".to_owned(),
+            root: root.join("default"),
+            wiki: root.join("default/wiki"),
+        };
+        let first_launch = startup_html(&default, std::slice::from_ref(&default));
+        assert!(first_launch.contains("class=\"aw-dos-window\""));
+        assert!(first_launch.contains("--aw-dos-blue: #0000aa"));
+        assert!(first_launch.contains("html[data-aw-theme=\"dark\"]"));
+        assert!(!first_launch.contains("__STARTUP_"));
+        assert!(first_launch.contains("Create your first wiki"));
+        assert!(first_launch.contains("href=\"archivewiki://startup/create\""));
+        assert!(first_launch.contains("Import a backup"));
+        assert!(!first_launch.contains("archivewiki://startup/continue"));
+        assert!(!first_launch.contains("archivewiki://startup/open"));
+        assert!(!first_launch.contains("Open an existing wiki"));
+
+        let configured_root = root.join("configured");
+        let configured = WikiProfile {
+            id: "wiki-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(),
+            name: "<Research & Notes>".to_owned(),
+            root: configured_root.clone(),
+            wiki: configured_root.join("wiki"),
+        };
+        std::fs::create_dir_all(configured.wiki.join("conf")).unwrap();
+        std::fs::write(configured.wiki.join("conf/local.php"), "<?php").unwrap();
+        let returning = startup_html(&configured, &[configured.clone(), default.clone()]);
+        assert!(returning.contains("Continue with &lt;Research &amp; Notes&gt;"));
+        assert!(returning.contains("Open a different wiki"));
+        assert!(returning.contains("href=\"archivewiki://startup/open\""));
+        assert!(returning.contains("class=\"aw-dos-quit\""));
+        assert!(!returning.contains("Log in to an existing wiki"));
+
+        let unfinished = startup_html(&default, &[default.clone(), configured]);
+        assert!(unfinished.contains("Open an existing wiki"));
+        assert!(unfinished.contains("Finish setting up Default Wiki"));
+        assert!(!unfinished.contains("Create your first wiki"));
+
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
