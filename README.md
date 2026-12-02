@@ -188,8 +188,9 @@ Missing starter pages may be added when a future release updates the starter con
 The **Portfolio** section is a private, local profile for keeping a short professional headline, introduction, skills,
 location, work experience, education, credentials, and residential history together on one page. Use the profile page's
 edit action to replace its example overview; add experience, credentials, and address records directly in their profile
-sections. Saved records are listed in a table in their matching section, with a content summary and a link to each full
-record. Existing profile records remain saved in the local wiki and are not published online.
+sections. Saved records are listed in tables in their matching sections, with links to each full record. Residential
+history shows only each address and its move-in/move-out dates in the table; other record types include a content summary.
+Existing profile records remain saved in the local wiki and are not published online.
 When upgrading from an earlier layout (Inbox, People, Records, Field Manual), pages from the old layout are removed only if you never
 edited them; anything you changed stays where it is.
 

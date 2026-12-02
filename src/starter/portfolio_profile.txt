@@ -90,7 +90,7 @@ submit "Save credential"
 <WRAP aw-dos-portfolio-section>
 ===== Residential history =====
 
-Add address history when it is useful for applications. Saved records appear in a table below this form.
+Add address history when it is useful for applications. The table shows each address and its move-in/move-out dates; open a record for its other details.
 
 <WRAP aw-residence-form>
 <form>
@@ -112,7 +112,7 @@ submit "Save residence"
 </form>
 </WRAP>
 
-{{topic>portfolio:residential?residence&table&header&firsthl&date&nouser&desc}}
+{{awportfolio>residential}}
 </WRAP>
 
 **Privacy:** Include only what you need in this local profile. Avoid passwords, Social Security numbers, and full bank or account numbers.
