@@ -1038,7 +1038,7 @@ fn update_theme_cache_seed(wiki: &Path) {
 }
 
 // Starter structure, installed on first run; new pages are added and untouched built-in pages may be refreshed.
-const STARTER_VERSION: u32 = 37;
+const STARTER_VERSION: u32 = 38;
 const GENEALOGY_TEMPLATE_V36: &str = concat!(
     "====== @!!PAGE@ ======\n\n",
     "<person>\n",
@@ -4627,6 +4627,12 @@ fn install_starter(wiki: &Path) -> Result<()> {
         ],
     )?;
     starter::retire_legacy(wiki, LEGACY);
+    let ancestor_chart_page = wiki.join("data/pages/genealogy/chart.txt");
+    if let Err(error) = fs::remove_file(&ancestor_chart_page) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            return Err(error.into());
+        }
+    }
     starter::write_missing(wiki, STARTER);
     starter::write_missing(wiki, deuterocanon::PAGES);
     fs::write(&marker, STARTER_VERSION.to_string())?;
@@ -7294,7 +7300,7 @@ mod tests {
         install_starter(&wiki).unwrap();
 
         assert_eq!(std::fs::read_to_string(&home).unwrap(), include_str!("starter/start.txt"));
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "37");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "38");
 
         let customized = include_str!("starter/legacy/start_v35.txt").replace(
             "A place to keep what matters",
@@ -7312,7 +7318,7 @@ mod tests {
     }
 
     #[test]
-    fn genealogy_upgrade_prioritizes_family_group_sheets_and_preserves_custom_pages() {
+    fn genealogy_upgrade_removes_customized_ancestor_chart_and_preserves_other_data() {
         let support = std::env::temp_dir().join(format!("archivewiki-genealogy-v36-{}", super::random_token()));
         let wiki = support.join("wiki");
         let pages = wiki.join("data/pages");
@@ -7336,11 +7342,11 @@ mod tests {
             include_str!("starter/legacy/genealogy_families_start_v36.txt"),
         )
         .unwrap();
-        std::fs::write(
-            genealogy.join("chart.txt"),
-            include_str!("starter/genealogy_chart.txt"),
-        )
-        .unwrap();
+        let saved_person = "<person>\nname: Parent\n</person>\n";
+        std::fs::write(genealogy.join("parent.txt"), saved_person).unwrap();
+        let saved_family = "<family>\ntitle: Existing family\nfather: genealogy:parent\n</family>\n";
+        std::fs::write(genealogy.join("families/example.txt"), saved_family).unwrap();
+        std::fs::write(genealogy.join("chart.txt"), "My customized ancestor chart\n").unwrap();
         std::fs::write(
             genealogy.join("chart_blank.txt"),
             "My customized printable chart\n",
@@ -7389,8 +7395,42 @@ mod tests {
             "My customized printable chart\n"
         );
         assert_eq!(
+            std::fs::read_to_string(genealogy.join("parent.txt")).unwrap(),
+            saved_person
+        );
+        assert_eq!(
+            std::fs::read_to_string(genealogy.join("families/example.txt")).unwrap(),
+            saved_family
+        );
+        assert_eq!(
             std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(),
-            "37"
+            "38"
+        );
+        std::fs::remove_dir_all(support).unwrap();
+    }
+
+    #[test]
+    fn genealogy_v37_upgrade_removes_the_ancestor_chart_page() {
+        let support = std::env::temp_dir().join(format!("archivewiki-genealogy-v37-{}", super::random_token()));
+        let wiki = support.join("wiki");
+        let genealogy = wiki.join("data/pages/genealogy");
+        std::fs::create_dir_all(genealogy.join("families")).unwrap();
+        let saved_page = "This chart page should be removed.\n";
+        std::fs::write(genealogy.join("chart.txt"), saved_page).unwrap();
+        let saved_person = "<person>\nname: Parent\n</person>\n";
+        std::fs::write(genealogy.join("parent.txt"), saved_person).unwrap();
+        std::fs::write(wiki.join(".archivewiki-starter"), "37").unwrap();
+
+        install_starter(&wiki).unwrap();
+
+        assert!(!genealogy.join("chart.txt").exists());
+        assert_eq!(
+            std::fs::read_to_string(genealogy.join("parent.txt")).unwrap(),
+            saved_person
+        );
+        assert_eq!(
+            std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(),
+            "38"
         );
         std::fs::remove_dir_all(support).unwrap();
     }
@@ -7452,7 +7492,7 @@ mod tests {
             .unwrap()
             .contains("[[portfolio:profile|Open your professional profile]]"));
         assert_eq!(std::fs::read_to_string(saved_job).unwrap(), "====== My saved job ======\n");
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "37");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "38");
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -7486,7 +7526,7 @@ mod tests {
             .unwrap()
             .contains("====== @@Street address@@ — @@City, state, ZIP@@ ======"));
         assert_eq!(std::fs::read_to_string(saved_residence).unwrap(), "====== My saved residence ======\n");
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "37");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "38");
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -7514,7 +7554,7 @@ mod tests {
             std::fs::read_to_string(saved_job).unwrap(),
             "====== Acme — Archivist ======\n\n| Employer | Acme |\n| Job title | Archivist |\n"
         );
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "37");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "38");
         std::fs::remove_dir_all(support).unwrap();
     }
 
