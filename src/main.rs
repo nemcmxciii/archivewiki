@@ -1038,7 +1038,7 @@ fn update_theme_cache_seed(wiki: &Path) {
 }
 
 // Starter structure, installed on first run; new pages are added and untouched built-in pages may be refreshed.
-const STARTER_VERSION: u32 = 39;
+const STARTER_VERSION: u32 = 40;
 const GENEALOGY_TEMPLATE_V36: &str = concat!(
     "====== @!!PAGE@ ======\n\n",
     "<person>\n",
@@ -4579,6 +4579,20 @@ fn install_starter(wiki: &Path) -> Result<()> {
     )?;
     starter::replace_exact_text(
         wiki,
+        "data/pages/genealogy/start.txt",
+        &[
+            (
+                "  * [[genealogy:chart|Build a family tree]] — follow parents and earlier generations one step at a time.\n",
+                "",
+            ),
+            (
+                "  * Family trees focus on parents and ancestors. Living relatives are marked in the tree, and the redacted view hides their names.\n",
+                "",
+            ),
+        ],
+    )?;
+    starter::replace_exact_text(
+        wiki,
         "data/pages/genealogy/_template.txt",
         &[
             (
@@ -7329,7 +7343,7 @@ mod tests {
         install_starter(&wiki).unwrap();
 
         assert_eq!(std::fs::read_to_string(&home).unwrap(), include_str!("starter/start.txt"));
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "39");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "40");
 
         let customized = include_str!("starter/legacy/start_v35.txt").replace(
             "A place to keep what matters",
@@ -7433,7 +7447,7 @@ mod tests {
         );
         assert_eq!(
             std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(),
-            "39"
+            "40"
         );
         std::fs::remove_dir_all(support).unwrap();
     }
@@ -7459,7 +7473,7 @@ mod tests {
         );
         assert_eq!(
             std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(),
-            "39"
+            "40"
         );
         std::fs::remove_dir_all(support).unwrap();
     }
@@ -7535,8 +7549,39 @@ mod tests {
                     .unwrap()
                     .contains("Saved Family")
             );
-            assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "39");
+            assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "40");
         }
+        std::fs::remove_dir_all(support).unwrap();
+    }
+
+    #[test]
+    fn genealogy_v39_migration_removes_chart_links_from_customized_start_page() {
+        let support = std::env::temp_dir().join(format!(
+            "archivewiki-genealogy-v39-{}",
+            super::random_token()
+        ));
+        let start = support.join("data/pages/genealogy/start.txt");
+        std::fs::create_dir_all(start.parent().unwrap()).unwrap();
+        std::fs::write(
+            &start,
+            concat!(
+                "====== My Genealogy ======\n\n",
+                "Keep my introduction and notes.\n\n",
+                "  * [[genealogy:chart|Build a family tree]] — follow parents and earlier generations one step at a time.\n",
+                "  * Family trees focus on parents and ancestors. Living relatives are marked in the tree, and the redacted view hides their names.\n",
+            ),
+        )
+        .unwrap();
+        std::fs::write(support.join(".archivewiki-starter"), "39").unwrap();
+
+        install_starter(&support).unwrap();
+
+        let migrated = std::fs::read_to_string(start).unwrap();
+        assert!(migrated.contains("====== My Genealogy ======"));
+        assert!(migrated.contains("Keep my introduction and notes."));
+        assert!(!migrated.contains("genealogy:chart"));
+        assert!(!migrated.contains("Family trees focus"));
+        assert_eq!(std::fs::read_to_string(support.join(".archivewiki-starter")).unwrap(), "40");
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -7597,7 +7642,7 @@ mod tests {
             .unwrap()
             .contains("[[portfolio:profile|Open your professional profile]]"));
         assert_eq!(std::fs::read_to_string(saved_job).unwrap(), "====== My saved job ======\n");
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "39");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "40");
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -7631,7 +7676,7 @@ mod tests {
             .unwrap()
             .contains("====== @@Street address@@ — @@City, state, ZIP@@ ======"));
         assert_eq!(std::fs::read_to_string(saved_residence).unwrap(), "====== My saved residence ======\n");
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "39");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "40");
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -7659,7 +7704,7 @@ mod tests {
             std::fs::read_to_string(saved_job).unwrap(),
             "====== Acme — Archivist ======\n\n| Employer | Acme |\n| Job title | Archivist |\n"
         );
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "39");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "40");
         std::fs::remove_dir_all(support).unwrap();
     }
 
