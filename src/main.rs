@@ -629,6 +629,7 @@ const APP_UI_SCRIPT: &str = r##"
   }
 
   function initializeAppUi() {
+    if (!window.location.pathname.endsWith("/doku.php")) return;
     installToolbar();
     applyPendingJournalPrompt();
     initializeRecentPages();
@@ -6361,11 +6362,7 @@ fn run() -> Result<()> {
     let startup_page = !open_selected;
     let welcome_html = startup_html(&startup_profile, &startup_profiles);
     let appearance_script = appearance_script(&appearance_mode(&layout));
-    let initialization_script = if open_selected {
-        format!("{appearance_script}{}", app_ui_script(&layout))
-    } else {
-        appearance_script
-    };
+    let initialization_script = format!("{appearance_script}{}", app_ui_script(&layout));
     let webview_builder = WebViewBuilder::new()
         .with_initialization_script(&initialization_script)
         .with_navigation_handler(move |u: String| {
@@ -7132,6 +7129,7 @@ mod tests {
         assert!(APP_UI_SCRIPT.contains("addForm.className = \"aw-dos-prompt-add\""));
         assert!(APP_UI_SCRIPT.contains("Add your own prompt"));
         assert!(APP_UI_SCRIPT.contains("with the prompt at the top"));
+        assert!(APP_UI_SCRIPT.contains("if (!window.location.pathname.endsWith(\"/doku.php\")) return;"));
         assert!(super::THEME_CSS.contains("#archivewiki-journal-prompts .aw-dos-prompt-add"));
         assert!(APP_UI_SCRIPT.contains("page.querySelector(\".wrap_aw-journal-actions\")"));
         assert!(APP_UI_SCRIPT.contains("No recent pages yet. Start with "));
