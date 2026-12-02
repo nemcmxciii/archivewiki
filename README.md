@@ -83,8 +83,9 @@ overrides.
 - Home starts with quick-note, create/open-by-title, and archive-search actions, followed by recent pages and a directory
   of wiki sections. The recent-pages area offers first-use shortcuts; its list is stored on this Mac, kept separate for
   each wiki, and can be cleared there. A page title opens an existing page without editing it.
-- An always-visible in-app toolbar provides **Back**, **Forward** and **Refresh**. Menus: Edit (copy/paste), View (Home,
-  Back/Forward, Refresh), File (Manage Wikis, Print, **Back Up & Restore**, Show Wiki Folder).
+- An always-visible in-app toolbar provides **Back**, **Forward**, **Refresh**, and **Wiki Menu** to return to the startup menu.
+  Menus: Edit (copy/paste), View (Startup Menu, Home, Back/Forward, Refresh), File (Manage Wikis, Print,
+  **Back Up & Restore**, Show Wiki Folder).
 - Logs: `php-server.log` in the Application Support folder.
 
 ## Access and passwords

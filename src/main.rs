@@ -128,6 +128,7 @@ const APP_UI_SCRIPT: &str = r##"
         button:hover { background: rgba(127, 127, 127, .12); }
         button:focus-visible { outline: 2px solid #0969da; outline-offset: 2px; }
         svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+        .spacer { flex: 1; }
       </style>
       <div class="toolbar">
         <button type="button" aria-label="Back" title="Back">
@@ -142,12 +143,18 @@ const APP_UI_SCRIPT: &str = r##"
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 5.5A5.5 5.5 0 0 0 3 4L1.5 5.5M1.5 2.5v3h3M2.5 10.5A5.5 5.5 0 0 0 13 12l1.5-1.5m0 3v-3h-3"/></svg>
           <span>Refresh</span>
         </button>
+        <span class="spacer" aria-hidden="true"></span>
+        <button type="button" aria-label="Startup menu" title="Return to startup menu">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z"/></svg>
+          <span>Wiki Menu</span>
+        </button>
       </div>`;
 
     var buttons = shadow.querySelectorAll("button");
     buttons[0].addEventListener("click", function () { history.back(); });
     buttons[1].addEventListener("click", function () { history.forward(); });
     buttons[2].addEventListener("click", function () { location.reload(); });
+    buttons[3].addEventListener("click", function () { location.href = "archivewiki://startup/menu"; });
     document.body.insertBefore(host, document.body.firstChild);
 
     new MutationObserver(syncColorScheme).observe(document.documentElement, {
@@ -5030,10 +5037,13 @@ fn wiki_url_with_session_token(origin: &str, route: &str, token: &str) -> String
 }
 
 fn startup_action(url: &str, startup_page: bool) -> Option<&str> {
+    let action = url.strip_prefix("archivewiki://startup/")?;
+    if action == "menu" {
+        return Some(action);
+    }
     if !startup_page {
         return None;
     }
-    let action = url.strip_prefix("archivewiki://startup/")?;
     matches!(action, "open" | "create" | "import" | "continue" | "quit").then_some(action)
 }
 
@@ -6444,6 +6454,7 @@ fn build_menu(
     let view = Submenu::new("View", true);
     view.append_items(&[
         &MenuItem::with_id("search", "Search Archive", true, acc(Modifiers::META, Code::KeyK)),
+        &MenuItem::with_id("startupmenu", "Startup Menu", true, None),
         &MenuItem::with_id("home", "Home", true, acc(Modifiers::META | Modifiers::SHIFT, Code::KeyH)),
         &MenuItem::with_id("back", "Back", true, acc(Modifiers::META, Code::BracketLeft)),
         &MenuItem::with_id("forward", "Forward", true, acc(Modifiers::META, Code::BracketRight)),
@@ -6527,14 +6538,15 @@ fn run() -> Result<()> {
 
     let nav_origin = origin.clone();
     let popup_origin = origin.clone();
-    let startup_page = !open_selected;
+    let startup_page = Arc::new(AtomicBool::new(!open_selected));
+    let navigation_startup_page = startup_page.clone();
     let welcome_html = startup_html(&startup_profile, &startup_profiles);
     let appearance_script = appearance_script(&appearance_mode(&layout));
     let initialization_script = format!("{appearance_script}{}", app_ui_script(&layout));
     let webview_builder = WebViewBuilder::new()
         .with_initialization_script(&initialization_script)
         .with_navigation_handler(move |u: String| {
-            if let Some(action) = startup_action(&u, startup_page) {
+            if let Some(action) = startup_action(&u, navigation_startup_page.load(Ordering::SeqCst)) {
                 let _ = action_proxy.send_event(UserEvent::StartupAction(action.to_owned()));
                 false
             } else if let Some(path) = app_path(&nav_origin, &u) {
@@ -6605,7 +6617,15 @@ fn run() -> Result<()> {
                 *control_flow = ControlFlow::Exit;
             }
             Event::UserEvent(UserEvent::StartupAction(action)) => match action.as_str() {
+                "menu" => {
+                    startup_page.store(true, Ordering::SeqCst);
+                    if let Err(error) = webview.load_html(&welcome_html) {
+                        startup_page.store(false, Ordering::SeqCst);
+                        alert(&format!("The startup menu could not be opened.\n\n{error}"));
+                    }
+                }
                 "continue" => {
+                    startup_page.store(false, Ordering::SeqCst);
                     let _ = webview.load_url(&start_url(&layout, &origin));
                 }
                 "open" => choose_existing_wiki_flow(&layout, &update_proxy),
@@ -6627,6 +6647,7 @@ fn run() -> Result<()> {
             },
             Event::UserEvent(UserEvent::StartupProfileSelected(result)) => match result {
                 Ok(Some(profile)) if profile.id == layout.profile_id => {
+                    startup_page.store(false, Ordering::SeqCst);
                     let _ = webview.load_url(&start_url(&layout, &origin));
                 }
                 Ok(Some(profile)) => {
@@ -6811,7 +6832,17 @@ fn run() -> Result<()> {
                 }
             }
             Event::UserEvent(UserEvent::Menu(ev)) => match ev.id.0.as_str() {
-                "home" => { let _ = webview.load_url(&start_url(&layout, &origin)); }
+                "startupmenu" => {
+                    startup_page.store(true, Ordering::SeqCst);
+                    if let Err(error) = webview.load_html(&welcome_html) {
+                        startup_page.store(false, Ordering::SeqCst);
+                        alert(&format!("The startup menu could not be opened.\n\n{error}"));
+                    }
+                }
+                "home" => {
+                    startup_page.store(false, Ordering::SeqCst);
+                    let _ = webview.load_url(&start_url(&layout, &origin));
+                }
                 "back" => { let _ = webview.evaluate_script("history.back()"); }
                 "forward" => { let _ = webview.evaluate_script("history.forward()"); }
                 "reload" => { let _ = webview.evaluate_script("location.reload()"); }
@@ -7306,6 +7337,8 @@ mod tests {
         assert!(APP_UI_SCRIPT.contains("What is one small moment from today worth remembering?"));
         assert!(APP_UI_SCRIPT.contains("Save prompt"));
         assert!(APP_UI_SCRIPT.contains("Prompt: "));
+        assert!(APP_UI_SCRIPT.contains("aria-label=\"Startup menu\""));
+        assert!(APP_UI_SCRIPT.contains("archivewiki://startup/menu"));
         assert!(APP_UI_SCRIPT.contains("getElementById(\"wiki__text\")"));
         assert!(APP_UI_SCRIPT.contains("addForm.className = \"aw-dos-prompt-add\""));
         assert!(APP_UI_SCRIPT.contains("Add your own prompt"));
@@ -7721,6 +7754,8 @@ mod tests {
         assert_eq!(startup_action("archivewiki://startup/open", true), Some("open"));
         assert_eq!(startup_action("archivewiki://startup/create", true), Some("create"));
         assert_eq!(startup_action("archivewiki://startup/continue", true), Some("continue"));
+        assert_eq!(startup_action("archivewiki://startup/menu", false), Some("menu"));
+        assert_eq!(startup_action("archivewiki://startup/open", false), None);
         assert_eq!(startup_action("archivewiki://startup/unknown", true), None);
         assert_eq!(startup_action("https://example.com/", true), None);
         assert_eq!(startup_action("archivewiki://startup/quit", false), None);
