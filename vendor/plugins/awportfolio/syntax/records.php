@@ -10,7 +10,7 @@ class syntax_plugin_awportfolio_records extends SyntaxPlugin
 
     public function connectTo($mode)
     {
-        $this->Lexer->addSpecialPattern('\{\{awportfolio>(residential|credential)\}\}', $mode, 'plugin_awportfolio_records');
+        $this->Lexer->addSpecialPattern('\{\{awportfolio>(?:residential|credential)\}\}', $mode, 'plugin_awportfolio_records');
     }
 
     public function handle($match, $state, $pos, $handler)

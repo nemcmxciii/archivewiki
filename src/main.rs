@@ -4572,22 +4572,28 @@ const AWPORTFOLIO_V1_FILES: &[(&str, &str)] = &[
     ("syntax/residential.php", include_str!("starter/legacy/awportfolio_v1/syntax/residential.php")),
 ];
 
+const AWPORTFOLIO_V2_FILES: &[(&str, &str)] = &[
+    ("plugin.info.txt", include_str!("starter/legacy/awportfolio_v2/plugin.info.txt")),
+    ("syntax/records.php", include_str!("starter/legacy/awportfolio_v2/syntax/records.php")),
+];
+
 /// Upgrade only the original bundled Portfolio summary plugin; preserve locally edited plugin files.
 fn upgrade_unmodified_awportfolio(src: &Path, dst: &Path, target_root: &Path) {
     if !dst.is_dir() { return; }
     let mut actual = Vec::new();
     if !collect_plugin_files(dst, dst, &mut actual) { return; }
     actual.sort();
-    let mut expected: Vec<PathBuf> = AWPORTFOLIO_V1_FILES.iter().map(|(path, _)| PathBuf::from(*path)).collect();
-    expected.sort();
-    if actual != expected {
-        return;
-    }
-    for (path, shipped) in AWPORTFOLIO_V1_FILES {
-        if fs::read_to_string(dst.join(*path)).map(|current| current != *shipped).unwrap_or(true) {
-            return;
-        }
-    }
+    let unchanged = [AWPORTFOLIO_V1_FILES, AWPORTFOLIO_V2_FILES].iter().any(|snapshot| {
+        let mut expected: Vec<PathBuf> = snapshot.iter().map(|(path, _)| PathBuf::from(*path)).collect();
+        expected.sort();
+        actual == expected
+            && snapshot.iter().all(|(path, shipped)| {
+                fs::read_to_string(dst.join(*path))
+                    .map(|current| current == *shipped)
+                    .unwrap_or(false)
+            })
+    });
+    if !unchanged { return; }
 
     let stage = target_root.join(format!(".awportfolio-update-{}", std::process::id()));
     let backup = target_root.join(format!(".awportfolio-previous-{}", std::process::id()));
@@ -6740,32 +6746,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("archivewiki-awportfolio-upgrade-{}", super::random_token()));
         let source = root.join("bundle/awportfolio");
         let plugin_root = root.join("wiki/lib/plugins");
-        let original = plugin_root.join("awportfolio");
-        let customized = plugin_root.join("awportfolio-customized");
         std::fs::create_dir_all(source.join("syntax")).unwrap();
-        std::fs::create_dir_all(original.join("syntax")).unwrap();
-        std::fs::create_dir_all(customized.join("syntax")).unwrap();
-
-        for plugin in [&original, &customized] {
-            std::fs::write(
-                plugin.join("plugin.info.txt"),
-                include_str!("starter/legacy/awportfolio_v1/plugin.info.txt"),
-            )
-            .unwrap();
-            std::fs::write(
-                plugin.join("syntax/residential.php"),
-                include_str!("starter/legacy/awportfolio_v1/syntax/residential.php"),
-            )
-            .unwrap();
-        }
-        std::fs::write(
-            customized.join("syntax/residential.php"),
-            format!(
-                "{}\n// customized locally\n",
-                include_str!("starter/legacy/awportfolio_v1/syntax/residential.php")
-            ),
-        )
-        .unwrap();
         std::fs::write(
             source.join("plugin.info.txt"),
             include_str!("../vendor/plugins/awportfolio/plugin.info.txt"),
@@ -6777,13 +6758,36 @@ mod tests {
         )
         .unwrap();
 
-        super::upgrade_unmodified_awportfolio(&source, &original, &plugin_root);
-        super::upgrade_unmodified_awportfolio(&source, &customized, &plugin_root);
+        for (version, snapshot) in [
+            ("v1", super::AWPORTFOLIO_V1_FILES),
+            ("v2", super::AWPORTFOLIO_V2_FILES),
+        ] {
+            let original = plugin_root.join(format!("awportfolio-{version}"));
+            std::fs::create_dir_all(&original).unwrap();
+            for (path, contents) in snapshot {
+                let path = original.join(path);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, contents).unwrap();
+            }
+            super::upgrade_unmodified_awportfolio(&source, &original, &plugin_root);
+            assert!(original.join("syntax/records.php").exists());
+            assert!(!original.join("syntax/residential.php").exists());
+        }
 
-        assert!(original.join("syntax/records.php").exists());
-        assert!(!original.join("syntax/residential.php").exists());
-        assert!(!customized.join("syntax/records.php").exists());
-        assert!(std::fs::read_to_string(customized.join("syntax/residential.php"))
+        let customized = plugin_root.join("awportfolio-customized");
+        std::fs::create_dir_all(customized.join("syntax")).unwrap();
+        for (path, contents) in super::AWPORTFOLIO_V2_FILES {
+            let path = customized.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, contents).unwrap();
+        }
+        std::fs::write(
+            customized.join("syntax/records.php"),
+            format!("{}\n// customized locally\n", include_str!("starter/legacy/awportfolio_v2/syntax/records.php")),
+        )
+        .unwrap();
+        super::upgrade_unmodified_awportfolio(&source, &customized, &plugin_root);
+        assert!(std::fs::read_to_string(customized.join("syntax/records.php"))
             .unwrap()
             .contains("// customized locally"));
         std::fs::remove_dir_all(root).unwrap();
