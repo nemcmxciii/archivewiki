@@ -123,11 +123,14 @@ not living. Otherwise the checkbox decides, and it starts ticked for the person 
 so you will not share someone who may still be alive by mistake. The ancestor chart follows only father and mother links. Descendant charts use Family Groups for partners and children, so one person can appear in multiple partnerships. Changing a Family Group's relationship type does not automatically remove existing father/mother links from person pages. Family Group and chart saves reject parent links that would create circular ancestry.
 
 ## Bundled plugins
-These DokuWiki plugins ship inside the app and are copied into your wiki once, on first launch (or the first launch after
+These third-party DokuWiki plugins ship inside the app and are copied into your wiki once, on first launch (or the first launch after
 updating to a version that adds them), only if you don't already have them: **struct** + **sqlite** (structured data), **bureaucracy**
 (forms), **move** (rename/move pages, updating links), **tag** + **pagelist**, **include**, **wrap** and **gallery**.
-Removing one is respected (it isn't re-added), and a plugin you installed or updated yourself is never overwritten.
-Later plugin updates come through DokuWiki's Extension Manager (needs internet) or a new ArchiveWiki release.
+ArchiveWiki also bundles **awgenealogy** and **awportfolio**: Genealogy adds the features described above, and Portfolio renders
+the residential-history and credential tables on your profile. The app upgrades these two ArchiveWiki plugins only when their files
+exactly match a known, unmodified earlier bundled version. Removing a plugin is respected (it isn't re-added), and a plugin you
+installed or locally changed is not overwritten. Later plugin updates come through DokuWiki's Extension Manager (needs internet)
+or a new ArchiveWiki release.
 Not bundled on purpose: *dw2pdf* (adds ~45 MB; use File → Print → Save as PDF instead) and *graphviz* (needs the separate `dot` program).
 Sources and licenses: `THIRD_PARTY_NOTICES.md`. The plugin versions are untested against this exact DokuWiki release, so check
 Admin → Extension Manager after the first launch.
@@ -178,7 +181,7 @@ access to your account.
 
 ## Starter structure
 On first run ArchiveWiki adds, only where nothing exists yet: a start page and sidebar; Journal, Family history, Portfolio
-(a profile overview plus residential / employment / credentials pages) and Reference sections;
+(a unified profile with separate residential / employment / credential record pages) and Reference sections;
 page templates for Family history and Journal (new pages in those sections start from them); and a friendlier "page not found" message.
 ArchiveWiki refreshes a starter page only when it still matches the previous built-in version, so your edits are preserved.
 Missing starter pages may be added when a future release updates the starter content.
@@ -254,17 +257,18 @@ From the repository root on a supported Mac:
 
 ```bash
 bash scripts/fetch-deps.sh
+php scripts/test-genealogy.php
+php scripts/test-awportfolio.php
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 bash scripts/test-router.sh
-php scripts/test-awportfolio.php
 resources/php -l src/router.php
 bash scripts/bundle.sh
 ```
 
-`scripts/test-router.sh` exercises the loopback router's normal session protection and password-reset exception.
-`scripts/test-awportfolio.php` checks the Portfolio record summaries. The build workflow runs the router integration check after
-fetching PHP. The bundled router is compiled into the app, so source changes do not affect an already-installed copy:
+`scripts/test-genealogy.php` checks the Genealogy workflows, and `scripts/test-awportfolio.php` checks Portfolio record summaries.
+`scripts/test-router.sh` exercises the loopback router's normal session protection and password-reset exception. The build workflow
+runs these checks before packaging. The bundled router is compiled into the app, so source changes do not affect an already-installed copy:
 rebuild the `.app`/`.dmg` and replace the old app to use them.
 
 ## Notes

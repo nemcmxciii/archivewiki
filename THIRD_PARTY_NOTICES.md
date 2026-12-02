@@ -15,9 +15,11 @@ ArchiveWiki is a native shell around other people's open-source work. Please kee
 | include | Include pages in pages | GPL-2.0 | https://github.com/dokufreaks/plugin-include |
 | wrap | Layout and style blocks | GPL-2.0 | https://github.com/selfthinker/dokuwiki_plugin_wrap |
 | ArchiveWiki Genealogy | Person blocks and the five-generation chart (written for this project) | GPL-2.0, like the other DokuWiki plugins | `vendor/plugins/awgenealogy` |
+| ArchiveWiki Portfolio | Residential-history and credential record tables (written for this project) | GPL-2.0, like the other DokuWiki plugins | `vendor/plugins/awportfolio` |
 | gallery | Image galleries | GPL-2.0 | https://github.com/splitbrain/dokuwiki-plugin-gallery |
 
-Each plugin's own license file (LICENSE or COPYING) is kept inside its folder under `vendor/plugins/`.
+Third-party plugin license files (LICENSE or COPYING) are kept inside their folders under `vendor/plugins/`. The ArchiveWiki plugins
+are original project code; their GPL-2.0 license is stated above.
 The plugin versions are the repositories' default branches as downloaded on 2026-11-17; their dates are in each `plugin.info.txt`.
 
 The GPL components mean that if you share a built copy of ArchiveWiki with anyone else, you should also make the corresponding source
