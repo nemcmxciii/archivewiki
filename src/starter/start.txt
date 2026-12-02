@@ -1,8 +1,8 @@
-====== A place to keep what matters ======
+====== Home ======
 
 Keep notes, useful details, family stories, and sources you want to find again. Your wiki is stored on this Mac. Start with one small thing; you can organize it later.
 
-===== Start here =====
+===== Do =====
 
 <WRAP aw-home-actions>
 <WRAP aw-home-action>
@@ -10,14 +10,22 @@ Keep notes, useful details, family stories, and sources you want to find again. 
 //Capture a thought now. ArchiveWiki adds the date and time for you.//
 </WRAP>
 <WRAP aw-home-action>
-[[journal:start|Open your Journal]]
-//Keep dated entries and longer reflections together.//
+[[archivewiki:action_create_page|Create or open a page]]
+//Use a title to start a page or reopen one.//
 </WRAP>
 <WRAP aw-home-action>
-[[genealogy:start|Explore family history]]
-//Start with a name. Add details whenever you are ready.//
+[[archivewiki:action_search|Search the archive]]
+//Find words anywhere in your pages.//
 </WRAP>
 </WRAP>
+
+===== Continue where you left off =====
+
+Your recent pages appear here, newest first. This list is stored only on this Mac.
+
+===== Create or open a page =====
+
+Enter a page title to create a page or open one with that title. Existing pages open without changes. To find words inside your pages, use **Search the archive** above or the search box in the header.
 
 ===== Browse your archive =====
 
@@ -27,14 +35,6 @@ Keep notes, useful details, family stories, and sources you want to find again. 
   * [[reference:start|Reference]] — useful links and information to keep
   * [[bible:start|WEB Bible]] — read or make study notes
 
-===== Recent pages =====
-
-Pages you open appear here, newest first. This list is stored only on this Mac.
-
-===== Find or add a page =====
-
-Enter a title to create a page or open one with that title. To search the words inside your pages, choose **View → Search Archive** (⌘K). You can write in plain sentences; no special formatting is needed.
-
 ===== Keep a copy =====
 
-Automatic daily backups are on by default and run while ArchiveWiki is open. To make a backup now, choose **File → Back Up & Restore → Back Up Now**. For an additional copy, save a backup to another drive.
+Make a backup anytime from **File → Back Up & Restore → Back Up Now**. For an additional copy, save a backup to another drive.

@@ -205,11 +205,11 @@ const APP_UI_SCRIPT: &str = r##"
         paragraph.remove();
       }
     });
-    var heading = findHeading(page, "Recent pages");
+    var heading = findHeading(page, "Continue where you left off") || findHeading(page, "Recent pages");
     if (!heading) {
       heading = document.createElement("h2");
       heading.textContent = "Recent pages";
-      var before = findHeading(page, "Find or add a page");
+      var before = findHeading(page, "Create or open a page") || findHeading(page, "Find or add a page");
       if (before && before.parentNode) {
         before.parentNode.insertBefore(heading, before);
       } else {
@@ -228,7 +228,19 @@ const APP_UI_SCRIPT: &str = r##"
     var pages = readRecentPages();
     if (!pages.length) {
       var empty = document.createElement("p");
-      empty.textContent = "Pages you visit will appear here.";
+      empty.appendChild(document.createTextNode("No recent pages yet. Start with "));
+      function addActionLink(id, label) {
+        var link = document.createElement("a");
+        var query = new URLSearchParams();
+        query.set("id", "archivewiki:" + id);
+        link.href = "/doku.php?" + query.toString();
+        link.textContent = label;
+        empty.appendChild(link);
+      }
+      addActionLink("action_new_note", "a quick note");
+      empty.appendChild(document.createTextNode(" or "));
+      addActionLink("action_create_page", "create a page");
+      empty.appendChild(document.createTextNode("."));
       section.appendChild(empty);
       return;
     }
@@ -262,7 +274,7 @@ const APP_UI_SCRIPT: &str = r##"
     if (document.getElementById("archivewiki-new-page")) return;
     var content = document.querySelector("#dokuwiki__content .page");
     if (!content) return;
-    var heading = findHeading(content, "Find or add a page");
+    var heading = findHeading(content, "Create or open a page") || findHeading(content, "Find or add a page");
     if (!heading || !heading.parentNode) return;
 
     var style = document.createElement("style");
@@ -621,6 +633,8 @@ const APP_UI_SCRIPT: &str = r##"
   }
 })();
 "##;
+const SEARCH_ARCHIVE_SCRIPT: &str = "(function(){var e=document.getElementById('qsearch__in');if(e){e.focus();e.select();}else if(location.pathname.indexOf('install.php')<0){location.href='/doku.php?do=search';}})();";
+const FOCUS_NEW_PAGE_SCRIPT: &str = "(function(){var e=document.getElementById('archivewiki-new-page-title');if(e){e.scrollIntoView({block:'center'});e.focus();}})();";
 const STARTUP_HTML: &str = r##"<!doctype html>
 <html lang="en">
 <head>
@@ -1015,7 +1029,7 @@ fn update_theme_cache_seed(wiki: &Path) {
 }
 
 // Starter structure, installed on first run; new pages are added and untouched built-in pages may be refreshed.
-const STARTER_VERSION: u32 = 35;
+const STARTER_VERSION: u32 = 36;
 const STARTER: &[(&str, &str)] = &[
     ("data/pages/start.txt", include_str!("starter/start.txt")),
     ("data/pages/sidebar.txt", include_str!("starter/sidebar.txt")),
@@ -3644,6 +3658,10 @@ enum UserEvent {
     QuickNote,
     /// Open today's journal page in the editor.
     TodayJournal,
+    /// Focus the Home page's title-based create/open form.
+    FocusNewPage,
+    /// Focus DokuWiki's search box, or open its search page when unavailable.
+    SearchArchive,
     /// A verified PHP build has been downloaded; main thread swaps it in (with automatic rollback).
     ApplyPhp { staged: PathBuf, version: String },
     /// A verified update has been downloaded + backed up; main thread applies it.
@@ -4183,6 +4201,11 @@ fn install_starter(wiki: &Path) -> Result<()> {
     starter::replace_if_unchanged(
         wiki,
         &[
+            (
+                "data/pages/start.txt",
+                include_str!("starter/legacy/start_v35.txt"),
+                include_str!("starter/start.txt"),
+            ),
             (
                 "data/pages/start.txt",
                 include_str!("starter/legacy/start_v29.txt"),
@@ -4788,8 +4811,8 @@ fn install_plugins(l: &Layout) {
     }
 }
 
-/// Map the two Journal landing-page links to the app's existing quick-capture actions.
-fn journal_action(url: &str) -> Option<UserEvent> {
+/// Map internal ArchiveWiki action links to native actions.
+fn app_action(url: &str) -> Option<UserEvent> {
     let (_, query) = url.split_once('?')?;
     let query = query.split('#').next().unwrap_or(query);
     let id = query.split('&').find_map(|part| {
@@ -4800,6 +4823,8 @@ fn journal_action(url: &str) -> Option<UserEvent> {
     match id.as_str() {
         "archivewiki:action_today_journal" => Some(UserEvent::TodayJournal),
         "archivewiki:action_new_note" => Some(UserEvent::QuickNote),
+        "archivewiki:action_create_page" => Some(UserEvent::FocusNewPage),
+        "archivewiki:action_search" => Some(UserEvent::SearchArchive),
         _ => None,
     }
 }
@@ -6340,7 +6365,7 @@ fn run() -> Result<()> {
                 let _ = action_proxy.send_event(UserEvent::StartupAction(action.to_owned()));
                 false
             } else if let Some(path) = app_path(&nav_origin, &u) {
-                if let Some(action) = journal_action(path) {
+                if let Some(action) = app_action(path) {
                     let _ = action_proxy.send_event(action);
                     false
                 } else {
@@ -6571,6 +6596,20 @@ fn run() -> Result<()> {
                     let _ = webview.load_url(&format!("{origin}/doku.php?id=journal:{}&do=edit", stamp("+%Y-%m-%d")));
                 }
             }
+            Event::UserEvent(UserEvent::FocusNewPage) => {
+                if !LOCKED.load(Ordering::SeqCst) {
+                    window.set_visible(true);
+                    window.set_focus();
+                    let _ = webview.evaluate_script(FOCUS_NEW_PAGE_SCRIPT);
+                }
+            }
+            Event::UserEvent(UserEvent::SearchArchive) => {
+                if !LOCKED.load(Ordering::SeqCst) {
+                    window.set_visible(true);
+                    window.set_focus();
+                    let _ = webview.evaluate_script(SEARCH_ARCHIVE_SCRIPT);
+                }
+            }
             Event::UserEvent(UserEvent::LockNow) => {
                 if lock_enabled(&layout) && !LOCKED.swap(true, Ordering::SeqCst) {
                     window.set_visible(false);
@@ -6688,9 +6727,7 @@ fn run() -> Result<()> {
                 }
                 "search" => {
                     // Focus the wiki's search box; on pages without one (e.g. the setup wizard) open the search page.
-                    let _ = webview.evaluate_script(
-                        "(function(){var e=document.getElementById('qsearch__in');if(e){e.focus();e.select();}else if(location.pathname.indexOf('install.php')<0){location.href='/doku.php?do=search';}})();",
-                    );
+                    let _ = webview.evaluate_script(SEARCH_ARCHIVE_SCRIPT);
                 }
                 "newnote" => {
                     let _ = update_proxy.send_event(UserEvent::QuickNote);
@@ -6812,10 +6849,11 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        active_wiki_profile, app_path, delete_wiki_profile, initial_wiki_route, install_starter, profile_session_name,
-        journal_prompts_storage_key, pending_journal_prompt_storage_key, plugin_matches_hash_snapshot,
-        recent_pages_storage_key, release_asset_sha256_from_json, rename_wiki_profile, startup_action, startup_html,
-        unique_path, validate_wiki_name, wiki_profiles, wiki_url_with_session_token, APP_UI_SCRIPT, WikiProfile,
+        active_wiki_profile, app_action, app_path, delete_wiki_profile, initial_wiki_route,
+        install_starter, journal_prompts_storage_key, pending_journal_prompt_storage_key,
+        plugin_matches_hash_snapshot, profile_session_name, recent_pages_storage_key,
+        release_asset_sha256_from_json, rename_wiki_profile, startup_action, startup_html, unique_path,
+        validate_wiki_name, wiki_profiles, wiki_url_with_session_token, APP_UI_SCRIPT, WikiProfile,
     };
 
     #[test]
@@ -7065,6 +7103,51 @@ mod tests {
         assert!(APP_UI_SCRIPT.contains("Save prompt"));
         assert!(APP_UI_SCRIPT.contains("Prompt: "));
         assert!(APP_UI_SCRIPT.contains("getElementById(\"wiki__text\")"));
+        assert!(APP_UI_SCRIPT.contains("No recent pages yet. Start with "));
+        assert!(APP_UI_SCRIPT.contains("action_create_page"));
+    }
+
+    #[test]
+    fn home_actions_route_to_native_controls() {
+        assert!(matches!(
+            app_action("/doku.php?id=archivewiki%3Aaction_create_page"),
+            Some(super::UserEvent::FocusNewPage)
+        ));
+        assert!(matches!(
+            app_action("/doku.php?id=archivewiki%3Aaction_search"),
+            Some(super::UserEvent::SearchArchive)
+        ));
+        assert!(app_action("/doku.php?id=archivewiki%3Aunknown").is_none());
+    }
+
+    #[test]
+    fn unchanged_v35_home_page_migrates_and_user_edits_are_preserved() {
+        let support = std::env::temp_dir().join(format!("archivewiki-home-v35-{}", super::random_token()));
+        let wiki = support.join("wiki");
+        let pages = wiki.join("data/pages");
+        std::fs::create_dir_all(&pages).unwrap();
+        let home = pages.join("start.txt");
+        std::fs::write(&home, include_str!("starter/legacy/start_v35.txt")).unwrap();
+        std::fs::write(wiki.join(".archivewiki-starter"), "35").unwrap();
+
+        install_starter(&wiki).unwrap();
+
+        assert_eq!(std::fs::read_to_string(&home).unwrap(), include_str!("starter/start.txt"));
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "36");
+
+        let customized = include_str!("starter/legacy/start_v35.txt").replace(
+            "A place to keep what matters",
+            "My personal Home",
+        );
+        std::fs::write(&home, &customized).unwrap();
+        let update = [(
+            "data/pages/start.txt",
+            include_str!("starter/legacy/start_v35.txt"),
+            include_str!("starter/start.txt"),
+        )];
+        assert_eq!(super::starter::replace_if_unchanged(&wiki, &update), 0);
+        assert_eq!(std::fs::read_to_string(home).unwrap(), customized);
+        std::fs::remove_dir_all(support).unwrap();
     }
 
     #[test]
@@ -7110,6 +7193,7 @@ mod tests {
         assert!(std::fs::read_to_string(pages.join("portfolio/start.txt")).unwrap().contains("====== Portfolio ======"));
         assert!(std::fs::read_to_string(pages.join("sidebar.txt")).unwrap().contains("[[portfolio:start|Portfolio]]"));
         assert!(std::fs::read_to_string(pages.join("start.txt")).unwrap().contains("[[portfolio:start|Portfolio]]"));
+        assert!(std::fs::read_to_string(pages.join("start.txt")).unwrap().contains("====== Home ======"));
         let profile = std::fs::read_to_string(pages.join("portfolio/profile.txt")).unwrap();
         assert!(profile.contains("===== Experience ====="));
         assert!(profile.contains("===== Education & credentials ====="));
@@ -7123,7 +7207,7 @@ mod tests {
             .unwrap()
             .contains("[[portfolio:profile|Open your professional profile]]"));
         assert_eq!(std::fs::read_to_string(saved_job).unwrap(), "====== My saved job ======\n");
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "35");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "36");
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -7157,7 +7241,7 @@ mod tests {
             .unwrap()
             .contains("====== @@Street address@@ — @@City, state, ZIP@@ ======"));
         assert_eq!(std::fs::read_to_string(saved_residence).unwrap(), "====== My saved residence ======\n");
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "35");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "36");
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -7185,7 +7269,7 @@ mod tests {
             std::fs::read_to_string(saved_job).unwrap(),
             "====== Acme — Archivist ======\n\n| Employer | Acme |\n| Job title | Archivist |\n"
         );
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "35");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "36");
         std::fs::remove_dir_all(support).unwrap();
     }
 

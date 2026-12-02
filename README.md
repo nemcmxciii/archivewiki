@@ -80,8 +80,9 @@ overrides.
   one-time DokuWiki password-reset links can also be opened in an external browser; only the reset endpoint and
   narrowly scoped reset-page assets are allowed without the app's per-launch session.
 - Same-origin pop-up windows (including DokuWiki's media manager) open inside ArchiveWiki; external links open in your default browser. Downloads go to `~/Downloads`.
-- Home offers a title-based page creation flow and lists your 8 most recently visited pages; recent pages are stored on
-  this Mac, kept separate for each wiki, and can be cleared there. If a title already exists, it opens without editing.
+- Home starts with quick-note, create/open-by-title, and archive-search actions, followed by recent pages and a directory
+  of wiki sections. The recent-pages area offers first-use shortcuts; its list is stored on this Mac, kept separate for
+  each wiki, and can be cleared there. A page title opens an existing page without editing it.
 - An always-visible in-app toolbar provides **Back**, **Forward** and **Refresh**. Menus: Edit (copy/paste), View (Home,
   Back/Forward, Refresh), File (Manage Wikis, Print, **Back Up & Restore**, Show Wiki Folder).
 - Logs: `php-server.log` in the Application Support folder.

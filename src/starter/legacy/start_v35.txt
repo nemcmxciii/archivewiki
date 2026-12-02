@@ -1,0 +1,40 @@
+====== A place to keep what matters ======
+
+Keep notes, useful details, family stories, and sources you want to find again. Your wiki is stored on this Mac. Start with one small thing; you can organize it later.
+
+===== Start here =====
+
+<WRAP aw-home-actions>
+<WRAP aw-home-action>
+[[archivewiki:action_new_note|Write a quick note]]
+//Capture a thought now. ArchiveWiki adds the date and time for you.//
+</WRAP>
+<WRAP aw-home-action>
+[[journal:start|Open your Journal]]
+//Keep dated entries and longer reflections together.//
+</WRAP>
+<WRAP aw-home-action>
+[[genealogy:start|Explore family history]]
+//Start with a name. Add details whenever you are ready.//
+</WRAP>
+</WRAP>
+
+===== Browse your archive =====
+
+  * [[journal:start|Journal]] — dated entries and notes
+  * [[genealogy:start|Family history]] — people, relationships, and sources
+  * [[portfolio:start|Portfolio]] — professional profile, work, education, and address history
+  * [[reference:start|Reference]] — useful links and information to keep
+  * [[bible:start|WEB Bible]] — read or make study notes
+
+===== Recent pages =====
+
+Pages you open appear here, newest first. This list is stored only on this Mac.
+
+===== Find or add a page =====
+
+Enter a title to create a page or open one with that title. To search the words inside your pages, choose **View → Search Archive** (⌘K). You can write in plain sentences; no special formatting is needed.
+
+===== Keep a copy =====
+
+Automatic daily backups are on by default and run while ArchiveWiki is open. To make a backup now, choose **File → Back Up & Restore → Back Up Now**. For an additional copy, save a backup to another drive.
