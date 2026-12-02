@@ -636,8 +636,9 @@ const APP_UI_SCRIPT: &str = r##"
   }
 
   function initializeAppUi() {
-    if (!window.location.pathname.endsWith("/doku.php")) return;
+    if (document.body.classList.contains("aw-dos-startup")) return;
     installToolbar();
+    if (!window.location.pathname.endsWith("/doku.php")) return;
     applyPendingJournalPrompt();
     initializeRecentPages();
   }
@@ -7759,6 +7760,20 @@ mod tests {
         assert_eq!(startup_action("archivewiki://startup/unknown", true), None);
         assert_eq!(startup_action("https://example.com/", true), None);
         assert_eq!(startup_action("archivewiki://startup/quit", false), None);
+    }
+
+    #[test]
+    fn navigation_toolbar_is_installed_before_wiki_page_specific_ui() {
+        let init = APP_UI_SCRIPT
+            .split("function initializeAppUi()")
+            .nth(1)
+            .expect("app UI initializer");
+        let startup_guard = init.find("aw-dos-startup").expect("startup menu guard");
+        let toolbar = init.find("installToolbar();").expect("toolbar installation");
+        let dokuwiki_guard = init
+            .find("window.location.pathname.endsWith(\"/doku.php\")")
+            .expect("DokuWiki-only UI guard");
+        assert!(startup_guard < toolbar && toolbar < dokuwiki_guard);
     }
 
     #[test]
