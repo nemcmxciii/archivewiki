@@ -11,7 +11,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -20,10 +20,6 @@ jobs:
         run: |
           for f in scripts/*.sh; do bash -n "$f"; done
           bash -n "Build ArchiveWiki.command"
-      - name: Test genealogy workflows
-        run: php scripts/test-genealogy.php
-      - name: Test Portfolio summaries
-        run: php scripts/test-awportfolio.php
       - name: Verify lockfile
         run: cargo test --locked
       - name: Check formatting
@@ -36,7 +32,7 @@ jobs:
     runs-on: macos-latest   # Apple silicon (arm64); tracks the current supported image
     timeout-minutes: 40 # a hang fails with a log instead of lingering
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Show toolchain
         run: |
           uname -m
@@ -44,6 +40,10 @@ jobs:
           cargo --version
       - name: 1 - Fetch DokuWiki and PHP
         run: bash scripts/fetch-deps.sh
+      - name: Test genealogy workflows
+        run: ./resources/php scripts/test-genealogy.php
+      - name: Test Portfolio summaries
+        run: ./resources/php scripts/test-awportfolio.php
       - name: Test loopback router
         run: bash scripts/test-router.sh
       - name: 2 - Compile (Rust)
