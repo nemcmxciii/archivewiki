@@ -1,6 +1,6 @@
 ====== Portfolio ======
 
-Build a private, profile-style overview of your experience, education, and key details. This portfolio is stored in your local wiki, not published online.
+Your profile and its experience, education, credentials, and residential history are brought together on one page. This portfolio is stored in your local wiki, not published online.
 
 <WRAP aw-dos-portfolio-profile>
 <WRAP aw-dos-portfolio-banner>
@@ -9,26 +9,9 @@ LOCAL PROFILE  /  PORTFOLIO
 <WRAP aw-dos-portfolio-intro>
 ===== Your professional profile =====
 
-Add a short headline, an introduction, and the skills or interests you want to keep handy.
+Open your profile to update your overview and manage all profile sections together.
 
-[[portfolio:profile|Edit your profile overview]]
-</WRAP>
-</WRAP>
-
-===== Profile sections =====
-
-<WRAP aw-portfolio-actions>
-<WRAP aw-portfolio-action>
-[[portfolio:residential|Residential history]]
-//Places you've lived and address history//
-</WRAP>
-<WRAP aw-portfolio-action>
-[[portfolio:employment|Experience]]
-//Roles, employers, dates, and accomplishments//
-</WRAP>
-<WRAP aw-portfolio-action>
-[[portfolio:credentials|Education & credentials]]
-//Education, licenses, and certifications//
+[[portfolio:profile|Open your professional profile]]
 </WRAP>
 </WRAP>
 

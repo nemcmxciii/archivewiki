@@ -54,7 +54,7 @@ const FAVICON_ICO: &[u8] = include_bytes!("../assets/branding/favicon.ico");
 const TOUCH_ICON_PNG: &[u8] = include_bytes!("../assets/branding/apple-touch-icon.png");
 // logo.png is wide (disc + "ArchiveWiki" wordmark, 2x for Retina). DokuWiki would draw it at native size, so
 // this rule shows it 64px high, and keeps the wiki title text only for screen readers (the wordmark replaces it).
-const BRANDING_VERSION: u32 = 15;
+const BRANDING_VERSION: u32 = 16;
 const LOGO_DARK_PNG: &[u8] = include_bytes!("../assets/branding/logo_dark.png");
 const THEME_CSS: &str = include_str!("theme.css");
 const LEGACY_THEME_CSS_V3: &str = r#"/* ArchiveWiki theme v3: system font, and dark mode that follows macOS (or View > Appearance) */
@@ -894,7 +894,7 @@ fn update_theme_cache_seed(wiki: &Path) {
 }
 
 // Starter structure, installed on first run; new pages are added and untouched built-in pages may be refreshed.
-const STARTER_VERSION: u32 = 30;
+const STARTER_VERSION: u32 = 31;
 const STARTER: &[(&str, &str)] = &[
     ("data/pages/start.txt", include_str!("starter/start.txt")),
     ("data/pages/sidebar.txt", include_str!("starter/sidebar.txt")),
@@ -4068,6 +4068,31 @@ fn install_starter(wiki: &Path) {
                 include_str!("starter/start.txt"),
             ),
             (
+                "data/pages/portfolio/start.txt",
+                include_str!("starter/legacy/portfolio_start_v30.txt"),
+                include_str!("starter/portfolio_start.txt"),
+            ),
+            (
+                "data/pages/portfolio/profile.txt",
+                include_str!("starter/legacy/portfolio_profile_v30.txt"),
+                include_str!("starter/portfolio_profile.txt"),
+            ),
+            (
+                "data/pages/portfolio/residential.txt",
+                include_str!("starter/legacy/portfolio_residential_v30.txt"),
+                include_str!("starter/portfolio_residential.txt"),
+            ),
+            (
+                "data/pages/portfolio/employment.txt",
+                include_str!("starter/legacy/portfolio_employment_v30.txt"),
+                include_str!("starter/portfolio_employment.txt"),
+            ),
+            (
+                "data/pages/portfolio/credentials.txt",
+                include_str!("starter/legacy/portfolio_credentials_v30.txt"),
+                include_str!("starter/portfolio_credentials.txt"),
+            ),
+            (
                 "data/pages/sidebar.txt",
                 include_str!("starter/legacy/sidebar_v29.txt"),
                 include_str!("starter/sidebar.txt"),
@@ -6757,7 +6782,7 @@ mod tests {
     }
 
     #[test]
-    fn portfolio_rename_updates_pristine_pages_and_adds_profile_overview() {
+    fn portfolio_sections_are_integrated_without_losing_saved_records() {
         let support = std::env::temp_dir().join(format!("archivewiki-portfolio-{}", super::random_token()));
         let wiki = support.join("wiki");
         let pages = wiki.join("data/pages");
@@ -6766,18 +6791,49 @@ mod tests {
         std::fs::write(pages.join("sidebar.txt"), include_str!("starter/legacy/sidebar_v29.txt")).unwrap();
         std::fs::write(
             pages.join("portfolio/start.txt"),
-            include_str!("starter/legacy/portfolio_start_v29.txt"),
+            include_str!("starter/legacy/portfolio_start_v30.txt"),
         )
         .unwrap();
-        std::fs::write(wiki.join(".archivewiki-starter"), "29").unwrap();
+        std::fs::write(
+            pages.join("portfolio/profile.txt"),
+            include_str!("starter/legacy/portfolio_profile_v30.txt"),
+        )
+        .unwrap();
+        std::fs::write(
+            pages.join("portfolio/residential.txt"),
+            include_str!("starter/legacy/portfolio_residential_v30.txt"),
+        )
+        .unwrap();
+        std::fs::write(
+            pages.join("portfolio/employment.txt"),
+            include_str!("starter/legacy/portfolio_employment_v30.txt"),
+        )
+        .unwrap();
+        std::fs::write(
+            pages.join("portfolio/credentials.txt"),
+            include_str!("starter/legacy/portfolio_credentials_v30.txt"),
+        )
+        .unwrap();
+        let saved_job = pages.join("portfolio/employment/job_0001.txt");
+        std::fs::create_dir_all(saved_job.parent().unwrap()).unwrap();
+        std::fs::write(&saved_job, "====== My saved job ======\n").unwrap();
+        std::fs::write(wiki.join(".archivewiki-starter"), "30").unwrap();
 
         install_starter(&wiki);
 
         assert!(std::fs::read_to_string(pages.join("portfolio/start.txt")).unwrap().contains("====== Portfolio ======"));
         assert!(std::fs::read_to_string(pages.join("sidebar.txt")).unwrap().contains("[[portfolio:start|Portfolio]]"));
         assert!(std::fs::read_to_string(pages.join("start.txt")).unwrap().contains("[[portfolio:start|Portfolio]]"));
-        assert!(pages.join("portfolio/profile.txt").exists());
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "30");
+        let profile = std::fs::read_to_string(pages.join("portfolio/profile.txt")).unwrap();
+        assert!(profile.contains("===== Experience ====="));
+        assert!(profile.contains("===== Education & credentials ====="));
+        assert!(profile.contains("===== Residential history ====="));
+        assert!(profile.contains("action template portfolio:employment:entry_template"));
+        assert!(std::fs::read_to_string(pages.join("portfolio/employment.txt"))
+            .unwrap()
+            .contains("[[portfolio:profile|Open your professional profile]]"));
+        assert_eq!(std::fs::read_to_string(saved_job).unwrap(), "====== My saved job ======\n");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "31");
         std::fs::remove_dir_all(support).unwrap();
     }
 

@@ -1,0 +1,26 @@
+====== Professional profile ======
+
+Use the page's **Edit** button to replace the guidance below with your own details. Keep it brief and include only what you want saved in this local wiki.
+
+===== Headline =====
+
+Role, specialty, or what you are working toward.
+
+===== About =====
+
+Write a short introduction: what you do, what matters to you in your work, or what you hope to do next.
+
+===== Skills and interests =====
+
+  * Add a skill or area of interest
+  * Add another skill or interest
+
+===== Location =====
+
+City or region (optional).
+
+===== Links and highlights =====
+
+Add a portfolio link, project, publication, or other highlight you want to remember (optional).
+
+**Privacy:** This profile is stored in your local wiki. Avoid passwords, Social Security numbers, and account numbers.

@@ -574,3 +574,17 @@
   background: var(--aw-dos-cyan);
   color: var(--aw-dos-black);
 }
+
+.wrap_aw-dos-portfolio-section {
+  margin: 1.1rem 0;
+  padding: .8rem 1rem;
+  border: 2px solid var(--aw-dos-dark-gray);
+  background: var(--aw-dos-white);
+  color: var(--aw-dos-black);
+}
+
+.wrap_aw-dos-portfolio-section h3 {
+  margin-top: 0;
+  padding-bottom: .4rem;
+  border-bottom: 2px solid var(--aw-dos-gray);
+}
