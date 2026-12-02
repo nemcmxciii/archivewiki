@@ -35,13 +35,13 @@ class syntax_plugin_awgenealogy_familygroup extends SyntaxPlugin
             $families = $h->allFamilies();
             if (!$families) {
                 $renderer->doc .= $h->genealogyNavHtml('families') .
-                    '<p class="awg-family-empty">No family groups yet. Create one using the form above.</p>';
+                    '<p class="awg-family-empty">No Family Group Sheets yet. Create one using the form above.</p>';
                 return true;
             }
             $renderer->doc .= $h->genealogyNavHtml('families') .
-                '<div class="awg-family-directory"><label><span>Find a family group</span>' .
+                '<div class="awg-family-directory"><label><span>Find a Family Group Sheet</span>' .
                 '<input type="search" class="awg-family-search" placeholder="Search names, dates, or places" autocomplete="off" /></label>' .
-                '<p class="awg-family-count" role="status">' . count($families) . (count($families) === 1 ? ' family group' : ' family groups') . '</p><ul>';
+                '<p class="awg-family-count" role="status">' . count($families) . (count($families) === 1 ? ' Family Group Sheet' : ' Family Group Sheets') . '</p><ul>';
             foreach ($families as $id => $title) {
                 $block = $h->findFamilyBlock(rawWiki($id));
                 $fields = $block['fields'] ?? [];
@@ -72,17 +72,17 @@ class syntax_plugin_awgenealogy_familygroup extends SyntaxPlugin
                     ($relationships ? '<small class="awg-family-union">' . hsc(implode(' · ', array_unique($relationships))) . '</small>' : '') .
                     ($members ? '<span>' . hsc(implode(' · ', $members)) . '</span>' : '') . '</li>';
             }
-            $renderer->doc .= '</ul><p class="awg-family-none" hidden>No family groups match that search.</p></div>';
+            $renderer->doc .= '</ul><p class="awg-family-none" hidden>No Family Group Sheets match that search.</p></div>';
             return true;
         }
 
         $isNew = !empty($data['new']);
         if ($isNew && $ID !== 'genealogy:families:start') {
-            $renderer->doc .= '<p class="awg-family-empty">Create a family group from the Family Groups page.</p>';
+            $renderer->doc .= '<p class="awg-family-empty">Create a Family Group Sheet from the Family Group Sheets page.</p>';
             return true;
         }
         if (!$isNew && !$h->findFamilyBlock(rawWiki($ID))) {
-            $renderer->doc .= '<p class="awg-family-empty">This page does not contain a family group yet.</p>';
+            $renderer->doc .= '<p class="awg-family-empty">This page does not contain a Family Group Sheet yet.</p>';
             return true;
         }
         $renderer->doc .= $h->familyFormHtml($ID, $isNew);

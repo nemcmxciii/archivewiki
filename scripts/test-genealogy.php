@@ -87,10 +87,33 @@ namespace {
     requireContains($familyForm, 'data-people=');
     requireContains($familyForm, 'name="father[id]" value="genealogy:alice"');
     requireContains($familyForm, 'name="children[0][id]" value="genealogy:child"');
-    requireContains($familyForm, 'name="parent_roles[father]"');
+    requireContains($familyForm, 'name="parent_roles[father]" value="father"');
     requireContains($familyForm, 'name="children[0][relationship]"');
     requireContains($familyForm, 'name="father[born_source]"');
     requireContains($familyForm, 'name="union_source"');
+    if (strpos($familyForm, 'How to show this person in ancestor charts') !== false ||
+        strpos($familyForm, '<select name="parent_roles[') !== false) {
+        fwrite(STDERR, "The Family Group Sheet form still exposes chart controls.\n");
+        exit(1);
+    }
+
+    $newFamilyForm = $helper->familyFormHtml('genealogy:families:start', true);
+    requireContains($newFamilyForm, 'name="parent_roles[father]" value="none"');
+    requireContains($newFamilyForm, 'name="parent_roles[mother]" value="none"');
+    $newPerson = $helper->newPersonText('genealogy:new_person', 'New Person', []);
+    if (strpos($newPerson, 'pedigree') !== false || strpos($newPerson, 'Ancestor chart') !== false) {
+        fwrite(STDERR, "New person pages still include a chart section.\n");
+        exit(1);
+    }
+    $newFamily = $helper->newFamilyText(['title' => 'New family']);
+    if (strpos($newFamily, 'pedigree') !== false || strpos($newFamily, 'ancestor chart') !== false) {
+        fwrite(STDERR, "New Family Group Sheets still include chart language.\n");
+        exit(1);
+    }
+    if (strpos($helper->genealogyNavHtml('people'), 'Ancestor chart') !== false) {
+        fwrite(STDERR, "The Genealogy navigation still links to the chart.\n");
+        exit(1);
+    }
 
     $chartForm = $helper->formHtml('genealogy:alice', 2, 'genealogy:chart');
     requireContains($chartForm, 'Find an existing person or enter a new name');
@@ -300,8 +323,8 @@ namespace {
         $GLOBALS['archivewikiTestPages']['genealogy:families:Rolemapped']
     );
     $empty = $helper->familyConnectionsHtml('genealogy:alice');
-    requireContains($empty, 'No family groups are linked to this person yet.');
-    requireContains($empty, 'Create a family group');
+    requireContains($empty, 'No Family Group Sheets are linked to this person yet.');
+    requireContains($empty, 'Create a Family Group Sheet');
 
     echo "Genealogy workflow checks passed.\n";
 }

@@ -1038,7 +1038,30 @@ fn update_theme_cache_seed(wiki: &Path) {
 }
 
 // Starter structure, installed on first run; new pages are added and untouched built-in pages may be refreshed.
-const STARTER_VERSION: u32 = 36;
+const STARTER_VERSION: u32 = 37;
+const GENEALOGY_TEMPLATE_V36: &str = concat!(
+    "====== @!!PAGE@ ======\n\n",
+    "<person>\n",
+    "name: @!!PAGE@\n",
+    "sex: \x20\n",
+    "born: \x20\n",
+    "birthplace: \x20\n",
+    "died: \x20\n",
+    "deathplace: \x20\n",
+    "father: \x20\n",
+    "mother: \x20\n",
+    "living: yes\n",
+    "</person>\n\n",
+    "===== Family and relationships =====\n\n",
+    "Record spouses, children, siblings, and other family links here. The ancestor chart below follows parents.\n\n",
+    "===== Life story =====\n\n",
+    "===== Timeline =====\n\n",
+    "===== Sources =====\n\n",
+    "Add one source per entry. Include the record or publication, date, archive or URL, and any page or certificate number.\n\n",
+    "===== Research notes =====\n\n",
+    "===== Ancestor chart =====\n\n",
+    "{{pedigree>@ID@}}\n",
+);
 const STARTER: &[(&str, &str)] = &[
     ("data/pages/start.txt", include_str!("starter/start.txt")),
     ("data/pages/sidebar.txt", include_str!("starter/sidebar.txt")),
@@ -1046,8 +1069,6 @@ const STARTER: &[(&str, &str)] = &[
     ("data/pages/journal/_template.txt", include_str!("starter/journal_template.txt")),
     ("data/pages/genealogy/start.txt", include_str!("starter/genealogy_start.txt")),
     ("data/pages/genealogy/_template.txt", include_str!("starter/genealogy_template.txt")),
-    ("data/pages/genealogy/chart.txt", include_str!("starter/genealogy_chart.txt")),
-    ("data/pages/genealogy/chart_blank.txt", include_str!("starter/genealogy_chart_blank.txt")),
     ("data/pages/genealogy/families/start.txt", include_str!("starter/genealogy_families_start.txt")),
     ("data/pages/portfolio/start.txt", include_str!("starter/portfolio_start.txt")),
     ("data/pages/portfolio/profile.txt", include_str!("starter/portfolio_profile.txt")),
@@ -3598,6 +3619,8 @@ const LEGACY: &[(&str, &str)] = &[
     ("data/pages/genealogy/_template.txt", include_str!("starter/legacy/genealogy_template_v4.txt")),
     ("data/pages/genealogy/start.txt", include_str!("starter/legacy/genealogy_start_v5.txt")),
     ("data/pages/genealogy/chart.txt", include_str!("starter/legacy/genealogy_chart_v5.txt")),
+    ("data/pages/genealogy/chart.txt", include_str!("starter/genealogy_chart.txt")),
+    ("data/pages/genealogy/chart_blank.txt", include_str!("starter/genealogy_chart_blank.txt")),
 ];
 
 // Automatic backups: at most one per day, the newest N are kept.
@@ -4211,6 +4234,21 @@ fn install_starter(wiki: &Path) -> Result<()> {
         wiki,
         &[
             (
+                "data/pages/genealogy/start.txt",
+                include_str!("starter/legacy/genealogy_start_v36.txt"),
+                include_str!("starter/genealogy_start.txt"),
+            ),
+            (
+                "data/pages/genealogy/_template.txt",
+                GENEALOGY_TEMPLATE_V36,
+                include_str!("starter/genealogy_template.txt"),
+            ),
+            (
+                "data/pages/genealogy/families/start.txt",
+                include_str!("starter/legacy/genealogy_families_start_v36.txt"),
+                include_str!("starter/genealogy_families_start.txt"),
+            ),
+            (
                 "data/pages/start.txt",
                 include_str!("starter/legacy/start_v35.txt"),
                 include_str!("starter/start.txt"),
@@ -4489,6 +4527,73 @@ fn install_starter(wiki: &Path) -> Result<()> {
     );
     starter::replace_exact_text(
         wiki,
+        "data/pages/start.txt",
+        &[(
+            "[[genealogy:start|Family history]]",
+            "[[genealogy:start|Genealogy]]",
+        )],
+    )?;
+    starter::replace_exact_text(
+        wiki,
+        "data/pages/sidebar.txt",
+        &[(
+            "[[genealogy:start|Family history]]",
+            "[[genealogy:start|Genealogy]]",
+        )],
+    )?;
+    starter::replace_exact_text(
+        wiki,
+        "data/pages/genealogy/start.txt",
+        &[
+            ("====== Family history ======", "====== Genealogy ======"),
+            ("===== Explore family connections =====", "===== Family Group Sheets ====="),
+            (
+                "  * [[genealogy:families:start|Create a family group]] — record parent or partner roles, children, relationships, and sources on one sheet.",
+                "[[genealogy:families:start|Open Family Group Sheets]]",
+            ),
+            (
+                "  * [[genealogy:chart|Build a family tree]] — follow parents and earlier generations, or switch to Descendants to follow children and family groups.",
+                "",
+            ),
+            ("  * [[genealogy:chart_blank|Print a blank family tree]] — fill it in by hand.", ""),
+            (
+                "  * The ancestor chart focuses on parents; the Descendants view follows children and family groups. Living relatives are marked in the tree, and the redacted view hides their names.",
+                "",
+            ),
+        ],
+    )?;
+    starter::replace_exact_text(
+        wiki,
+        "data/pages/genealogy/_template.txt",
+        &[
+            (
+                "Record spouses, children, siblings, and other family links here. The ancestor chart below follows parents.",
+                "Use Family Group Sheets to record this person's parents or partners, children, relationship types, and sources. Add other family notes here.",
+            ),
+            ("===== Ancestor chart =====\n\n{{pedigree>@ID@}}", ""),
+        ],
+    )?;
+    starter::replace_exact_text(
+        wiki,
+        "data/pages/genealogy/families/start.txt",
+        &[
+            ("====== Family Groups ======", "====== Family Group Sheets ======"),
+            (
+                "===== Create a family group =====",
+                "===== Create a Family Group Sheet =====",
+            ),
+            (
+                "Choose relationship types for partners and children, and decide whether each parent or partner should appear as a father, mother, or family-only connection in ancestor charts.",
+                "",
+            ),
+            (
+                "Saved sheets appear here. Open one to review or update it; its people are linked to their individual pages, ancestor charts, and Descendants view.",
+                "Saved sheets appear here. Open one to review or update it; the people on each sheet link to their individual pages. Use a separate sheet for each partnership.",
+            ),
+        ],
+    )?;
+    starter::replace_exact_text(
+        wiki,
         "data/pages/portfolio/profile.txt",
         &[
             (
@@ -4631,6 +4736,19 @@ const AWGENEALOGY_V8_HASHES: &[(&str, &str)] = &[
     ("syntax/pedigree.php", "79e149c9df14e9f179689200e435467a5937a01707d35d536d76d324c74e5051"),
     ("syntax/person.php", "a1cf08bbbc587c1e4b66fe0d6e3bd72d3d59190c6f4cd599babfbe01dd481934"),
 ];
+const AWGENEALOGY_V9_HASHES: &[(&str, &str)] = &[
+    ("action.php", "160cfffd745cdae48b7c0d1b68fb2a579de7bc82c55e139401f53041098702fe"),
+    ("helper.php", "e583f7aa58466616fcaf7357830eb5d09e63244f750f17b40053a9a2589e9955"),
+    ("plugin.info.txt", "5d9014859bf6627bcc2c83b951c241ec8f43ecb9e7b13bc6545f48c0b80e82a1"),
+    ("print.css", "5bb3b7ac317da8ab75039d8986ac0f390fcab1436d0cd37b16173e67bb746d51"),
+    ("script.js", "352ec4350f520616ae6b1028bca4cbb4014ef9d040396c91efc05949a5e3bd53"),
+    ("style.css", "dbc6850e46f4b7f3a17e536d513668ccb12ae90b37ca1205f78b69eb7d35aeef"),
+    ("syntax/directory.php", "2a4d51bbbc257f9fd590408ffb266a62e80c6a41cdfabcee9df6f8126f630ed9"),
+    ("syntax/familygroup.php", "a6adb3911dbe352e7925013fcdad4d500e1929fb5e597209cf8706c291e95310"),
+    ("syntax/newperson.php", "42aef5e0f1ac783ee157a31182c888a3c667895197178fac4383df9dafef1299"),
+    ("syntax/pedigree.php", "79e149c9df14e9f179689200e435467a5937a01707d35d536d76d324c74e5051"),
+    ("syntax/person.php", "a1cf08bbbc587c1e4b66fe0d6e3bd72d3d59190c6f4cd599babfbe01dd481934"),
+];
 const AWGENEALOGY_PRE_FAMILY_GROUP_HASHES: &[(&str, &str)] = &[
     ("action.php", "22035636a43cf5a585a64031c63dff2b941777b796207d992d82c8dae75ff29b"),
     ("helper.php", "ac6238f91dc6777119dcc8be1fc7f63c57bcd93d46847a5ff345b10cfe53b8cd"),
@@ -4689,7 +4807,8 @@ fn upgrade_unmodified_awgenealogy(src: &Path, dst: &Path, target_root: &Path) {
             }
         }
     }
-    let matches_known_release = plugin_matches_hash_snapshot(dst, &actual, AWGENEALOGY_V8_HASHES)
+    let matches_known_release = plugin_matches_hash_snapshot(dst, &actual, AWGENEALOGY_V9_HASHES)
+        || plugin_matches_hash_snapshot(dst, &actual, AWGENEALOGY_V8_HASHES)
         || plugin_matches_hash_snapshot(dst, &actual, AWGENEALOGY_V7_HASHES)
         || plugin_matches_hash_snapshot(dst, &actual, AWGENEALOGY_V6_HASHES)
         || plugin_matches_hash_snapshot(dst, &actual, AWGENEALOGY_V5_HASHES)
@@ -6935,6 +7054,19 @@ mod tests {
     }
 
     #[test]
+    fn bundled_awgenealogy_matches_its_upgrade_snapshot() {
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor/plugins/awgenealogy");
+        let mut files = Vec::new();
+        assert!(super::collect_plugin_files(&source, &source, &mut files));
+        files.sort();
+        assert!(plugin_matches_hash_snapshot(
+            &source,
+            &files,
+            super::AWGENEALOGY_V9_HASHES
+        ));
+    }
+
+    #[test]
     fn awportfolio_plugin_upgrade_replaces_only_the_original_plugin() {
         let root = std::env::temp_dir().join(format!("archivewiki-awportfolio-upgrade-{}", super::random_token()));
         let source = root.join("bundle/awportfolio");
@@ -7162,7 +7294,7 @@ mod tests {
         install_starter(&wiki).unwrap();
 
         assert_eq!(std::fs::read_to_string(&home).unwrap(), include_str!("starter/start.txt"));
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "36");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "37");
 
         let customized = include_str!("starter/legacy/start_v35.txt").replace(
             "A place to keep what matters",
@@ -7176,6 +7308,90 @@ mod tests {
         )];
         assert_eq!(super::starter::replace_if_unchanged(&wiki, &update), 0);
         assert_eq!(std::fs::read_to_string(home).unwrap(), customized);
+        std::fs::remove_dir_all(support).unwrap();
+    }
+
+    #[test]
+    fn genealogy_upgrade_prioritizes_family_group_sheets_and_preserves_custom_pages() {
+        let support = std::env::temp_dir().join(format!("archivewiki-genealogy-v36-{}", super::random_token()));
+        let wiki = support.join("wiki");
+        let pages = wiki.join("data/pages");
+        let genealogy = pages.join("genealogy");
+        std::fs::create_dir_all(genealogy.join("families")).unwrap();
+        std::fs::write(
+            genealogy.join("start.txt"),
+            include_str!("starter/legacy/genealogy_start_v36.txt").replace(
+                "Start with what you know.",
+                "My custom Genealogy introduction.",
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            genealogy.join("_template.txt"),
+            super::GENEALOGY_TEMPLATE_V36,
+        )
+        .unwrap();
+        std::fs::write(
+            genealogy.join("families/start.txt"),
+            include_str!("starter/legacy/genealogy_families_start_v36.txt"),
+        )
+        .unwrap();
+        std::fs::write(
+            genealogy.join("chart.txt"),
+            include_str!("starter/genealogy_chart.txt"),
+        )
+        .unwrap();
+        std::fs::write(
+            genealogy.join("chart_blank.txt"),
+            "My customized printable chart\n",
+        )
+        .unwrap();
+        std::fs::write(
+            pages.join("start.txt"),
+            include_str!("starter/start.txt").replace(
+                "[[genealogy:start|Genealogy]]",
+                "[[genealogy:start|Family history]]",
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            pages.join("sidebar.txt"),
+            include_str!("starter/sidebar.txt").replace(
+                "[[genealogy:start|Genealogy]]",
+                "[[genealogy:start|Family history]]",
+            ),
+        )
+        .unwrap();
+        std::fs::write(wiki.join(".archivewiki-starter"), "36").unwrap();
+
+        install_starter(&wiki).unwrap();
+
+        let start = std::fs::read_to_string(genealogy.join("start.txt")).unwrap();
+        assert!(start.starts_with("====== Genealogy ======"));
+        assert!(start.contains("My custom Genealogy introduction."));
+        assert!(start.contains("[[genealogy:families:start|Open Family Group Sheets]]"));
+        assert!(!start.contains("genealogy:chart"));
+        let template = std::fs::read_to_string(genealogy.join("_template.txt")).unwrap();
+        assert_eq!(template, include_str!("starter/genealogy_template.txt"));
+        assert!(!template.contains("pedigree"));
+        let family_groups = std::fs::read_to_string(genealogy.join("families/start.txt")).unwrap();
+        assert!(family_groups.starts_with("====== Family Group Sheets ======"));
+        assert!(family_groups.contains("one family unit or partnership per sheet"));
+        assert!(std::fs::read_to_string(pages.join("start.txt"))
+            .unwrap()
+            .contains("[[genealogy:start|Genealogy]]"));
+        assert!(std::fs::read_to_string(pages.join("sidebar.txt"))
+            .unwrap()
+            .contains("[[genealogy:start|Genealogy]]"));
+        assert!(!genealogy.join("chart.txt").exists());
+        assert_eq!(
+            std::fs::read_to_string(genealogy.join("chart_blank.txt")).unwrap(),
+            "My customized printable chart\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(),
+            "37"
+        );
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -7236,7 +7452,7 @@ mod tests {
             .unwrap()
             .contains("[[portfolio:profile|Open your professional profile]]"));
         assert_eq!(std::fs::read_to_string(saved_job).unwrap(), "====== My saved job ======\n");
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "36");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "37");
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -7270,7 +7486,7 @@ mod tests {
             .unwrap()
             .contains("====== @@Street address@@ — @@City, state, ZIP@@ ======"));
         assert_eq!(std::fs::read_to_string(saved_residence).unwrap(), "====== My saved residence ======\n");
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "36");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "37");
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -7298,7 +7514,7 @@ mod tests {
             std::fs::read_to_string(saved_job).unwrap(),
             "====== Acme — Archivist ======\n\n| Employer | Acme |\n| Job title | Archivist |\n"
         );
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "36");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "37");
         std::fs::remove_dir_all(support).unwrap();
     }
 

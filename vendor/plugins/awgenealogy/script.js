@@ -43,7 +43,7 @@ jQuery(function () {
             $(this).toggle(match);
             if (match) shown++;
         });
-        $list.find('.awg-family-count').text(shown + (shown === 1 ? ' family group' : ' family groups'));
+        $list.find('.awg-family-count').text(shown + (shown === 1 ? ' Family Group Sheet' : ' Family Group Sheets'));
         $list.find('.awg-family-none').prop('hidden', shown !== 0);
     });
 
@@ -236,7 +236,7 @@ jQuery(function () {
         var $form = $(this), $button = $form.find('button[type=submit]'), $result = $form.find('.awg-family-result');
         $result.removeClass('awg-bad awg-good').text('');
         if (!$.trim($form.find('[name=title]').val())) {
-            $result.addClass('awg-bad').text('Give this family group a name.');
+            $result.addClass('awg-bad').text('Give this Family Group Sheet a name.');
             $form.find('[name=title]').trigger('focus');
             return;
         }
@@ -244,16 +244,16 @@ jQuery(function () {
         $.post(DOKU_BASE + 'lib/exe/ajax.php', $form.serialize(), null, 'json')
             .done(function (r) {
                 if (r && r.ok && r.url) {
-                    try { sessionStorage.setItem('awgFamilySaved', r.message || 'Family group saved.'); } catch (ignore) {}
+                    try { sessionStorage.setItem('awgFamilySaved', r.message || 'Family Group Sheet saved.'); } catch (ignore) {}
                     window.location.href = r.url;
                     return;
                 }
-                $result.addClass('awg-bad').text((r && r.message) || 'Could not save this family group.');
-                $button.prop('disabled', false).text($form.find('[name=mode]').val() === 'newfamily' ? 'Create family group' : 'Save family group');
+                $result.addClass('awg-bad').text((r && r.message) || 'Could not save this Family Group Sheet.');
+                $button.prop('disabled', false).text($form.find('[name=mode]').val() === 'newfamily' ? 'Create Family Group Sheet' : 'Save Family Group Sheet');
             })
             .fail(function (xhr) {
-                $result.addClass('awg-bad').text('Could not save this family group (' + xhr.status + ').');
-                $button.prop('disabled', false).text($form.find('[name=mode]').val() === 'newfamily' ? 'Create family group' : 'Save family group');
+                $result.addClass('awg-bad').text('Could not save this Family Group Sheet (' + xhr.status + ').');
+                $button.prop('disabled', false).text($form.find('[name=mode]').val() === 'newfamily' ? 'Create Family Group Sheet' : 'Save Family Group Sheet');
             });
     });
 

@@ -40,14 +40,14 @@ class action_plugin_awgenealogy extends ActionPlugin
             return $this->createPerson($h);
         }
         if ($mode === 'newfamily') {
-            if ($id !== 'genealogy:families:start' || !page_exists($id)) return $this->reply(false, 'The Family Groups page is unavailable.');
+            if ($id !== 'genealogy:families:start' || !page_exists($id)) return $this->reply(false, 'The Family Group Sheets page is unavailable.');
             return $this->saveFamily($h, '', true);
         }
         if ($mode === 'savefamily') {
-            if (strpos($id, 'genealogy:families:') !== 0 || noNS($id) === 'start') return $this->reply(false, 'That family group page is invalid.');
-            if (!page_exists($id)) return $this->reply(false, 'That family group no longer exists.');
-            if (auth_quickaclcheck($id) < AUTH_EDIT) return $this->reply(false, 'You don\'t have permission to edit this family group.');
-            if (checklock($id) !== false) return $this->reply(false, 'The family group is being edited by someone else.');
+            if (strpos($id, 'genealogy:families:') !== 0 || noNS($id) === 'start') return $this->reply(false, 'That Family Group Sheet page is invalid.');
+            if (!page_exists($id)) return $this->reply(false, 'This Family Group Sheet no longer exists.');
+            if (auth_quickaclcheck($id) < AUTH_EDIT) return $this->reply(false, 'You don\'t have permission to edit this Family Group Sheet.');
+            if (checklock($id) !== false) return $this->reply(false, 'This Family Group Sheet is being edited by someone else.');
             return $this->saveFamily($h, $id, false);
         }
         if ($id === '' || !page_exists($id)) return $this->reply(false, 'That person page no longer exists.');
@@ -165,7 +165,7 @@ class action_plugin_awgenealogy extends ActionPlugin
                 if (auth_quickaclcheck($id) < AUTH_CREATE) return ['error' => 'You don\'t have permission to create a person page here.'];
             }
         }
-        if (isset($reserved[$id])) return ['error' => 'The same person was entered more than once in this family group.'];
+        if (isset($reserved[$id])) return ['error' => 'The same person was entered more than once in this Family Group Sheet.'];
         $reserved[$id] = true;
         return ['id' => $id, 'name' => $name, 'fields' => $fields, 'existing' => $existing, 'explicit' => $explicitId !== ''];
     }
@@ -174,13 +174,13 @@ class action_plugin_awgenealogy extends ActionPlugin
     {
         global $INPUT;
         $title = $h->cleanValue($INPUT->post->str('title'), 120);
-        if ($title === '') return $this->reply(false, 'Enter a name for this family group.');
+        if ($title === '') return $this->reply(false, 'Enter a title for this Family Group Sheet.');
 
         if ($isNew) {
             $base = cleanID('genealogy:families:' . str_replace(':', ' ', $title));
             $familyId = $base;
             for ($i = 2; page_exists($familyId); $i++) $familyId = $base . '_' . $i;
-            if (auth_quickaclcheck($familyId) < AUTH_CREATE) return $this->reply(false, 'You don\'t have permission to create a family group here.');
+            if (auth_quickaclcheck($familyId) < AUTH_CREATE) return $this->reply(false, 'You don\'t have permission to create a Family Group Sheet here.');
         }
 
         $reserved = [];
@@ -198,17 +198,17 @@ class action_plugin_awgenealogy extends ActionPlugin
         ];
         foreach ($parentRoles as $chartRole) {
             if (!in_array($chartRole, ['father', 'mother', 'none'], true)) {
-                return $this->reply(false, 'Choose a valid ancestor chart role for each parent or partner.');
+                return $this->reply(false, 'The parent role for each parent or partner is invalid.');
             }
         }
         if (isset($members['father'], $members['mother']) && $parentRoles['father'] !== 'none' &&
             $parentRoles['father'] === $parentRoles['mother']) {
-            return $this->reply(false, 'Each ancestor chart role can be assigned to only one parent or partner.');
+            return $this->reply(false, 'The same parent role cannot be assigned to both people.');
         }
         $children = [];
         $childrenIn = $INPUT->post->arr('children');
         if (is_array($childrenIn)) {
-            if (count($childrenIn) > 20) return $this->reply(false, 'A family group can include up to 20 children.');
+            if (count($childrenIn) > 20) return $this->reply(false, 'A Family Group Sheet can include up to 20 children.');
             foreach ($childrenIn as $input) {
                 if (!is_array($input)) continue;
                 $child = $this->familyMember($h, $input, 'child', $reserved);
@@ -232,7 +232,7 @@ class action_plugin_awgenealogy extends ActionPlugin
                 if ($chartRole === 'none') continue;
                 $parentId = $members[$role]['id'];
                 if ($h->wouldCreateAncestryCycle($parentId, $child['id'], $plannedParents)) {
-                    return $this->reply(false, 'This family group would create a circular parent relationship.');
+                    return $this->reply(false, 'This Family Group Sheet would create a circular parent relationship.');
                 }
                 $plannedParents[$child['id']][] = $parentId;
             }
@@ -252,7 +252,7 @@ class action_plugin_awgenealogy extends ActionPlugin
         ];
         if ($familyFields['union_type'] !== '' &&
             !array_key_exists($familyFields['union_type'], helper_plugin_awgenealogy::UNION_TYPES)) {
-            return $this->reply(false, 'Choose a valid relationship type for this family group.');
+            return $this->reply(false, 'Choose a valid relationship type for this Family Group Sheet.');
         }
         foreach ($children as $i => $child) {
             $number = $i + 1;
@@ -269,12 +269,12 @@ class action_plugin_awgenealogy extends ActionPlugin
                     }
                 }
                 if (($changes['died'] ?? '') !== '') $changes['living'] = 'no';
-                saveWikiText($person['id'], $h->setFields(rawWiki($person['id']), $changes), 'Updated from a family group');
+                saveWikiText($person['id'], $h->setFields(rawWiki($person['id']), $changes), 'Updated from a Family Group Sheet');
             } else {
                 $fields = $person['fields'];
                 if ($fields['sex'] === '') unset($fields['sex']);
                 $fields['living'] = $fields['died'] === '' ? 'yes' : 'no';
-                saveWikiText($person['id'], $h->newPersonText($person['id'], $person['name'], $fields), 'Added from a family group');
+                saveWikiText($person['id'], $h->newPersonText($person['id'], $person['name'], $fields), 'Added from a Family Group Sheet');
             }
         }
 
@@ -288,12 +288,12 @@ class action_plugin_awgenealogy extends ActionPlugin
                 $parentId = $members[$role]['id'];
                 $links[$chartRole] = getNS($parentId) === getNS($child['id']) ? noNS($parentId) : $parentId;
             }
-            if ($links) saveWikiText($child['id'], $h->setFields(rawWiki($child['id']), $links), 'Linked from a family group');
+            if ($links) saveWikiText($child['id'], $h->setFields(rawWiki($child['id']), $links), 'Linked from a Family Group Sheet');
         }
 
-        if ($isNew) saveWikiText($familyId, $h->newFamilyText($familyFields), 'Created a family group');
-        else saveWikiText($familyId, $h->setFamilyFields(rawWiki($familyId), $familyFields), 'Updated a family group');
-        return $this->reply(true, $isNew ? 'Family group created.' : 'Family group saved.', ['url' => wl($familyId, '', false, '&')]);
+        if ($isNew) saveWikiText($familyId, $h->newFamilyText($familyFields), 'Created a Family Group Sheet');
+        else saveWikiText($familyId, $h->setFamilyFields(rawWiki($familyId), $familyFields), 'Updated a Family Group Sheet');
+        return $this->reply(true, $isNew ? 'Family Group Sheet created.' : 'Family Group Sheet saved.', ['url' => wl($familyId, '', false, '&')]);
     }
 
     private function cleanFamilyText($h, $value)

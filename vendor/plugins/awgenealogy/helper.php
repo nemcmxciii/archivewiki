@@ -134,16 +134,16 @@ class helper_plugin_awgenealogy extends Plugin
     {
         $fields = array_merge(['name' => $name, 'living' => 'yes'], $fields);
         return "====== $name ======\n\n" . $this->renderBlock($fields) .
-            "\n\n===== Family and relationships =====\n\nRecord spouses, children, siblings, and other family links here. The ancestor chart below follows parents.\n\n" .
+            "\n\n===== Family and relationships =====\n\nUse Family Group Sheets to record this person's parents or partners, children, relationship types, and sources. Add other family notes here.\n\n" .
             "===== Life story =====\n\n===== Timeline =====\n\n===== Sources =====\n\nUse the person form to attach a source citation to each birth or death fact. Add other sources here with the record or publication, date, archive or URL, and page or certificate number.\n\n" .
-            "===== Research notes =====\n\n===== Ancestor chart =====\n\n{{pedigree>$id}}\n";
+            "===== Research notes =====\n";
     }
 
     public function newFamilyText(array $fields)
     {
-        $title = $fields['title'] ?? 'Family group';
+        $title = $fields['title'] ?? 'Family Group Sheet';
         return "====== $title ======\n\n" .
-            "Record one family unit here. The linked names open each person’s page; the pedigree tree uses the parent links.\n\n" .
+            "Record one family unit or partnership here. The linked names open each person’s page.\n\n" .
             $this->renderFamilyBlock($fields) . "\n\n{{familygroup>}}\n";
     }
 
@@ -407,8 +407,8 @@ class helper_plugin_awgenealogy extends Plugin
 
         $html = $this->genealogyNavHtml('people') . '<section class="awg-family-connections"><h3>Family connections</h3>';
         if (!$families) {
-            $html .= '<p>No family groups are linked to this person yet. <a href="' .
-                hsc(wl('genealogy:families:start')) . '">Create a family group</a> to add parents, partners, or children.</p></section>';
+            $html .= '<p>No Family Group Sheets are linked to this person yet. <a href="' .
+                hsc(wl('genealogy:families:start')) . '">Create a Family Group Sheet</a> to add parents, partners, or children.</p></section>';
             return $html;
         }
 
@@ -603,8 +603,7 @@ class helper_plugin_awgenealogy extends Plugin
     {
         $items = [
             'people' => ['genealogy:start', 'People'],
-            'families' => ['genealogy:families:start', 'Family Groups'],
-            'ancestors' => ['genealogy:chart', 'Ancestor chart'],
+            'families' => ['genealogy:families:start', 'Family Group Sheets'],
         ];
         $html = '<nav class="awg-genealogy-nav" aria-label="Genealogy">';
         foreach ($items as $key => [$id, $label]) {
@@ -651,7 +650,7 @@ class helper_plugin_awgenealogy extends Plugin
             '<button type="button" class="button awg-person-clear" hidden' . $disabledAttr . '>Clear person selection</button></div>';
     }
 
-    private function familyMemberInput($role, $label, $ref, $fromId, $chartRole)
+    private function familyMemberInput($role, $label, $ref, $fromId, $parentRole)
     {
         $id = $this->resolveRef($ref, $fromId);
         $person = $id !== '' ? $this->getPerson($id) : null;
@@ -665,12 +664,7 @@ class helper_plugin_awgenealogy extends Plugin
                 $id,
                 'Choose a match to link an existing person. Otherwise, a new person page will be created when you save.'
             ) .
-            $this->familySelect(
-                'parent_roles[' . $role . ']',
-                'How to show this person in ancestor charts',
-                ['father' => 'Father', 'mother' => 'Mother', 'none' => 'Family connection only'],
-                $chartRole
-            ) .
+            '<input type="hidden" name="parent_roles[' . hsc($role) . ']" value="' . hsc($parentRole) . '" />' .
             '<div class="awg-pair">' .
             $this->familyInput($role . '[born]', 'Born', $f['born'] ?? '', 'Year or date') .
             $this->familyInput($role . '[birthplace]', 'Birthplace', $f['birthplace'] ?? '') . '</div>' .
@@ -716,8 +710,8 @@ class helper_plugin_awgenealogy extends Plugin
     {
         $block = $isNew ? null : $this->findFamilyBlock(rawWiki($pageId));
         $f = $block['fields'] ?? [];
-        $parent1Role = $f['parent1_role'] ?? 'father';
-        $parent2Role = $f['parent2_role'] ?? 'mother';
+        $parent1Role = $f['parent1_role'] ?? ($isNew ? 'none' : 'father');
+        $parent2Role = $f['parent2_role'] ?? ($isNew ? 'none' : 'mother');
         $html = $this->genealogyNavHtml('families') .
             '<div class="awg-family-editor" data-people="' . $this->personPickerData(true) . '"><p class="awg-family-intro">Enter up to two parents or partners and their children. Choose an existing person when possible; you can add missing details or return to this sheet later.</p>' .
             '<form class="awg-family-form" method="post" action="#">' .
@@ -725,7 +719,7 @@ class helper_plugin_awgenealogy extends Plugin
             '<input type="hidden" name="mode" value="' . ($isNew ? 'newfamily' : 'savefamily') . '" />' .
             '<input type="hidden" name="id" value="' . hsc($pageId) . '" />' .
             '<input type="hidden" name="sectok" value="' . hsc(getSecurityToken()) . '" />' .
-            '<div class="awg-family-title">' . $this->familyInput('title', 'Family group name', $f['title'] ?? '', 'For example, Doe family') . '</div>' .
+            '<div class="awg-family-title">' . $this->familyInput('title', 'Family Group Sheet title', $f['title'] ?? '', 'For example, Doe family') . '</div>' .
             '<div class="awg-family-parents">' .
             $this->familyMemberInput('father', 'Parent or partner 1', $f['father'] ?? '', $pageId, $parent1Role) .
             $this->familyMemberInput('mother', 'Parent or partner 2', $f['mother'] ?? '', $pageId, $parent2Role) . '</div>' .
@@ -735,7 +729,7 @@ class helper_plugin_awgenealogy extends Plugin
             $this->familyInput('marriage_place', 'Place', $f['marriage_place'] ?? '') . '</div>' .
             $this->familyInput('union_source', 'Relationship source', $f['union_source'] ?? '', 'Record, archive, page number, or URL') .
             '</fieldset>' .
-            '<p class="awg-family-hint">Only biological relationships are added to the ancestor chart. Existing father/mother links on person pages are not removed when this family sheet changes.</p>' .
+            '<p class="awg-family-hint">This sheet stores family relationships. Older father/mother links on person pages are not automatically removed.</p>' .
             '<fieldset class="awg-family-children"><legend>Children</legend><div class="awg-child-rows">';
         $children = [];
         foreach ($f as $key => $value) {
@@ -758,7 +752,7 @@ class helper_plugin_awgenealogy extends Plugin
             $this->familyTextarea('sources', 'Sources', $f['sources'] ?? '', 'Add one source per line: record, date, archive or URL, and page number') .
             $this->familyTextarea('notes', 'Research notes', $f['notes'] ?? '', 'Uncertainties, clues, or follow-up') . '</fieldset>' .
             '<div class="awg-family-result" role="status" aria-live="polite"></div>' .
-            '<div class="awg-family-actions"><button type="submit" class="button">' . ($isNew ? 'Create family group' : 'Save family group') . '</button></div>' .
+            '<div class="awg-family-actions"><button type="submit" class="button">' . ($isNew ? 'Create Family Group Sheet' : 'Save Family Group Sheet') . '</button></div>' .
             '</form></div>';
         return $html;
     }

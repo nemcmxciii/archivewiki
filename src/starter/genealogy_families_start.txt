@@ -1,15 +1,15 @@
-====== Family Groups ======
+====== Family Group Sheets ======
 
-Use a family group sheet to keep the details of a family unit together. Enter the names you know; dates, sources, and other details can be added later.
+Record one family unit or partnership per sheet. Bring together partners or parents, their children, relationship types, dates, places, and sources. Start with the information you know and fill in details later.
 
-===== Create a family group =====
+===== Create a Family Group Sheet =====
 
-Search for and select an existing person to connect their page to this sheet. Their details will be filled in for you; changes you make update their person page. Choose **Clear person selection** to start a new person instead. New names get their own person pages. Choose relationship types for partners and children, and decide whether each parent or partner should appear as a father, mother, or family-only connection in ancestor charts.
+Select existing people to connect their pages to this sheet, or enter new names to create person pages. Add relationship details, children, and source citations. Changes to a person's details update their person page.
 
 {{familygroup>new}}
 
-===== Your family groups =====
+===== Your Family Group Sheets =====
 
-Saved sheets appear here. Open one to review or update it; its people are linked to their individual pages, ancestor charts, and Descendants view. Changing a relationship type does not automatically remove older parent links from person pages.
+Saved sheets appear here. Open one to review or update it; the people on each sheet link to their individual pages. Use a separate sheet for each partnership. Changing a relationship type does not automatically remove older parent links from person pages.
 
 {{families>}}
