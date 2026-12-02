@@ -220,10 +220,13 @@ window, even while the app lock is on.
   `conf/userstyle.css` so the dark-mode swap doesn't put ArchiveWiki's logo back.
 
 ## Branding
-The ArchiveWiki logo (disc + wordmark) replaces DokuWiki's header logo, and the disc replaces the browser-tab icon (`data/media/wiki/logo.png`, `favicon.ico`,
-`apple-touch-icon.png`, plus a small rule in `conf/userstyle.css`). It is installed once and never overwrites files you
-already have there. The wordmark is part of the logo image, so the wiki title text is hidden visually (kept for screen readers); delete the `ArchiveWiki branding v2` rule in `conf/userstyle.css` to show the title text again. To use a different logo, upload your own `wiki:logo.png` (or `.svg`) in DokuWiki's media manager.
-The app icon comes from `assets/icon.png`; the wiki branding files are in `assets/branding/`.
+The DOS-style ArchiveWiki mark and bitmap wordmark replace DokuWiki's header logo; matching variants are used for dark
+mode, the favicon, and the Apple touch icon. The files are installed under `data/media/wiki/` with a small rule in
+`conf/userstyle.css`. Upgrades replace only recognized previous ArchiveWiki artwork and leave custom logos untouched.
+The wordmark is part of the image, so the wiki title remains available to screen readers but is hidden visually; delete
+the `ArchiveWiki branding v2` rule in `conf/userstyle.css` to show the title text again. To use a different logo, upload
+your own `wiki:logo.png` (or `.svg`) in DokuWiki's media manager. The macOS app icon is generated from `assets/icon.png`;
+the wiki branding assets are in `assets/branding/` and can be regenerated with `python3 scripts/generate-branding.py`.
 
 ## Updates
 - On launch (at most once per 24 h) ArchiveWiki checks DokuWiki's `stable` VERSION and the newest PHP patch release over HTTPS. Offline or failing checks are silent.

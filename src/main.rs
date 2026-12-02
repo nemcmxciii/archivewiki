@@ -52,10 +52,14 @@ const OFFLINE_DEFAULTS: &str = include_str!("local.php.seed");
 const LOGO_PNG: &[u8] = include_bytes!("../assets/branding/logo.png");
 const FAVICON_ICO: &[u8] = include_bytes!("../assets/branding/favicon.ico");
 const TOUCH_ICON_PNG: &[u8] = include_bytes!("../assets/branding/apple-touch-icon.png");
-// logo.png is wide (disc + "ArchiveWiki" wordmark, 2x for Retina). DokuWiki would draw it at native size, so
-// this rule shows it 64px high, and keeps the wiki title text only for screen readers (the wordmark replaces it).
-const BRANDING_VERSION: u32 = 19;
+// logo.png is a wide DOS-style mark and bitmap wordmark. DokuWiki draws it at 64px high, keeping its title
+// text only for screen readers.
+const BRANDING_VERSION: u32 = 20;
 const LOGO_DARK_PNG: &[u8] = include_bytes!("../assets/branding/logo_dark.png");
+const PREVIOUS_LOGO_SHA256: &str = "93371ae6904d2e39f0ad2fce4de8423357c76d9c5ca78fbdc43b8a38207c008c";
+const PREVIOUS_DARK_LOGO_SHA256: &str = "5c6dc1667df88962e86902d0f794a685b94f3d44a0d3117d80a7e20b8b8e809e";
+const PREVIOUS_FAVICON_SHA256: &str = "28b753903631319e446f505e53fda59bc4a4a609f46133fb55943465a2a67acd";
+const PREVIOUS_TOUCH_ICON_SHA256: &str = "21c8586cbd8b658481730b91ccb4b6ce9e4680f4b2bfd15abaa0997f1adf6eb6";
 const THEME_CSS: &str = include_str!("theme.css");
 const LEGACY_THEME_CSS_V3: &str = r#"/* ArchiveWiki theme v3: system font, and dark mode that follows macOS (or View > Appearance) */
 body, #dokuwiki__site, input, button, select, textarea {
@@ -4155,9 +4159,16 @@ fn create_wiki_profile(l: &Layout, name: &str, import: Option<&Path>) -> Result<
     Ok(profile)
 }
 
-/// Put the ArchiveWiki logo/favicon where DokuWiki's template looks for them (data/media/wiki/logo.png,
-/// favicon.ico, apple-touch-icon.png). A logo you uploaded yourself is never overwritten; only a logo
-/// this app installed earlier (branding v1) is upgraded.
+fn install_branding_asset(path: &Path, bytes: &[u8], previous_sha256: &str) {
+    let replace = !path.exists()
+        || snapshot::sha256_file(path).is_ok_and(|current| current == previous_sha256);
+    if replace {
+        let _ = fs::write(path, bytes);
+    }
+}
+
+/// Put the ArchiveWiki logo/favicon where DokuWiki's template looks for them. Exact prior app assets may be
+/// upgraded, while user-provided files remain untouched.
 fn install_branding(wiki: &Path) {
     let marker = wiki.join(".archivewiki-branding");
     let have = fs::read_to_string(&marker).ok().and_then(|t| t.trim().parse::<u32>().ok()).unwrap_or(0);
@@ -4169,16 +4180,15 @@ fn install_branding(wiki: &Path) {
         return;
     }
     let logo = dir.join("logo.png");
-    // v1 installed a square logo (ours, so replace it); with no marker, never overwrite a logo that's already there.
+    // Replace v1 art; otherwise only add a missing logo or upgrade an exact previous ArchiveWiki image.
     if have == 1 || (have == 0 && !logo.exists()) {
         let _ = fs::write(&logo, LOGO_PNG);
+    } else {
+        install_branding_asset(&logo, LOGO_PNG, PREVIOUS_LOGO_SHA256);
     }
-    for (name, bytes) in [("logo_dark.png", LOGO_DARK_PNG), ("favicon.ico", FAVICON_ICO), ("apple-touch-icon.png", TOUCH_ICON_PNG)] {
-        let p = dir.join(name);
-        if !p.exists() {
-            let _ = fs::write(&p, bytes);
-        }
-    }
+    install_branding_asset(&dir.join("logo_dark.png"), LOGO_DARK_PNG, PREVIOUS_DARK_LOGO_SHA256);
+    install_branding_asset(&dir.join("favicon.ico"), FAVICON_ICO, PREVIOUS_FAVICON_SHA256);
+    install_branding_asset(&dir.join("apple-touch-icon.png"), TOUCH_ICON_PNG, PREVIOUS_TOUCH_ICON_SHA256);
     let css = wiki.join("conf").join("userstyle.css");
     let _ = fs::create_dir_all(wiki.join("conf"));
     let mut text = fs::read_to_string(&css).unwrap_or_default();
@@ -7095,7 +7105,28 @@ mod tests {
         let css = std::fs::read_to_string(wiki.join("conf/userstyle.css")).unwrap();
         assert!(css.contains("/* Keep this user style. */"));
         assert!(css.contains("#dw__toc {\n    display: none !important;"));
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-branding")).unwrap(), "19");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-branding")).unwrap(), "20");
+        let media = wiki.join("data/media/wiki");
+        assert_eq!(std::fs::read(media.join("logo.png")).unwrap(), super::LOGO_PNG);
+        assert_eq!(std::fs::read(media.join("logo_dark.png")).unwrap(), super::LOGO_DARK_PNG);
+        std::fs::remove_dir_all(support).unwrap();
+    }
+
+    #[test]
+    fn branding_assets_upgrade_previous_art_and_preserve_custom_files() {
+        let support = std::env::temp_dir().join(format!("archivewiki-branding-assets-{}", super::random_token()));
+        std::fs::create_dir_all(&support).unwrap();
+        let previous = support.join("previous.png");
+        let custom = support.join("custom.png");
+        std::fs::write(&previous, b"previous ArchiveWiki artwork").unwrap();
+        std::fs::write(&custom, b"user artwork").unwrap();
+        let previous_sha256 = super::snapshot::sha256_file(&previous).unwrap();
+
+        super::install_branding_asset(&previous, b"new DOS artwork", &previous_sha256);
+        super::install_branding_asset(&custom, b"new DOS artwork", &previous_sha256);
+
+        assert_eq!(std::fs::read(previous).unwrap(), b"new DOS artwork");
+        assert_eq!(std::fs::read(custom).unwrap(), b"user artwork");
         std::fs::remove_dir_all(support).unwrap();
     }
 
