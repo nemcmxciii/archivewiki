@@ -198,6 +198,7 @@ window, even while the app lock is on.
 ## Quick capture
 - **File → New Note** (⇧⌘N) opens DokuWiki's editor on a new, timestamped page in the Journal (`journal:note_<date>_<time>`); rename or move it later.
 - **File → Today's Journal Entry** (⇧⌘J) opens today's page in the Journal (`journal:<date>`) in the editor, from the journal template.
+- The Journal page includes short prompts organized by category. Choose **Use this prompt** to open today's entry with the prompt added to the editor, or save your own prompts under a category. Custom prompts are stored locally in this Mac's browser storage and kept separate for each wiki.
 - **Global shortcut ⌃⌥⌘N** does the same as New Note even while another app is in front (toggle in the File menu). If macOS or another
   app already uses that combination, it's silently skipped. While the app is locked, the shortcut does nothing.
 - Opening a note navigates the window, so any unsaved edit on the current page is left to DokuWiki's draft autosave.

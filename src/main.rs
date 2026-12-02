@@ -54,7 +54,7 @@ const FAVICON_ICO: &[u8] = include_bytes!("../assets/branding/favicon.ico");
 const TOUCH_ICON_PNG: &[u8] = include_bytes!("../assets/branding/apple-touch-icon.png");
 // logo.png is wide (disc + "ArchiveWiki" wordmark, 2x for Retina). DokuWiki would draw it at native size, so
 // this rule shows it 64px high, and keeps the wiki title text only for screen readers (the wordmark replaces it).
-const BRANDING_VERSION: u32 = 13;
+const BRANDING_VERSION: u32 = 14;
 const LOGO_DARK_PNG: &[u8] = include_bytes!("../assets/branding/logo_dark.png");
 const THEME_CSS: &str = include_str!("theme.css");
 const LEGACY_THEME_CSS_V3: &str = r#"/* ArchiveWiki theme v3: system font, and dark mode that follows macOS (or View > Appearance) */
@@ -339,6 +339,255 @@ const APP_UI_SCRIPT: &str = r##"
     });
   }
 
+  var journalPromptCategories = {
+    "Everyday life": [
+      "What is one small moment from today worth remembering?",
+      "What took more of your attention than you expected?",
+      "What made today feel different from an ordinary day?"
+    ],
+    "People": [
+      "Who did you spend time with today, and what stood out?",
+      "What is something kind someone did for you recently?",
+      "Who would you like to reconnect with?"
+    ],
+    "Memories": [
+      "What place from your past can you picture clearly?",
+      "What family tradition do you hope people remember?",
+      "What is a story you have not written down yet?"
+    ],
+    "Gratitude": [
+      "What are you glad you made time for today?",
+      "What ordinary comfort did you appreciate today?",
+      "What is something you appreciate about your home?"
+    ],
+    "Looking ahead": [
+      "What is one thing you want to make time for tomorrow?",
+      "What are you looking forward to this week?",
+      "What would make a current challenge feel more manageable?"
+    ]
+  };
+  var journalPromptsKey = "archivewiki.journal-prompts";
+  var pendingJournalPromptKey = "archivewiki.pending-journal-prompt";
+
+  function readCustomJournalPrompts() {
+    try {
+      var prompts = JSON.parse(window.localStorage.getItem(journalPromptsKey) || "[]");
+      if (!Array.isArray(prompts)) return [];
+      return prompts.filter(function (prompt) {
+        return prompt && typeof prompt.category === "string" && prompt.category.trim() &&
+          typeof prompt.text === "string" && prompt.text.trim() && prompt.text.length <= 180;
+      }).slice(0, 100);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function installJournalPromptPicker(page) {
+    if (document.getElementById("archivewiki-journal-prompts")) return;
+    var recentHeading = findHeading(page, "Recent entries");
+    if (!recentHeading || !recentHeading.parentNode) return;
+
+    var section = document.createElement("section");
+    section.id = "archivewiki-journal-prompts";
+    section.setAttribute("aria-labelledby", "archivewiki-journal-prompts-title");
+    var heading = document.createElement("h2");
+    heading.id = "archivewiki-journal-prompts-title";
+    heading.textContent = "Journal prompts";
+    var description = document.createElement("p");
+    description.textContent = "Choose a short prompt to start today's entry, or add one to your personal prompt list.";
+
+    var picker = document.createElement("div");
+    picker.className = "aw-dos-prompt-picker";
+    var categoryField = document.createElement("div");
+    categoryField.className = "aw-dos-prompt-field";
+    var categoryLabel = document.createElement("label");
+    categoryLabel.htmlFor = "archivewiki-journal-prompt-category";
+    categoryLabel.textContent = "Category";
+    var categorySelect = document.createElement("select");
+    categorySelect.id = categoryLabel.htmlFor;
+    var promptField = document.createElement("div");
+    promptField.className = "aw-dos-prompt-field";
+    var promptLabel = document.createElement("label");
+    promptLabel.htmlFor = "archivewiki-journal-prompt";
+    promptLabel.textContent = "Prompt";
+    var promptSelect = document.createElement("select");
+    promptSelect.id = promptLabel.htmlFor;
+    var useButton = document.createElement("button");
+    useButton.type = "button";
+    useButton.textContent = "Use this prompt";
+    var status = document.createElement("p");
+    status.className = "aw-dos-prompt-status";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+
+    var addForm = document.createElement("form");
+    addForm.className = "aw-dos-prompt-add";
+    var addHeading = document.createElement("h3");
+    addHeading.textContent = "Add a prompt";
+    var addCategoryLabel = document.createElement("label");
+    addCategoryLabel.htmlFor = "archivewiki-journal-prompt-new-category";
+    addCategoryLabel.textContent = "Category";
+    var addCategory = document.createElement("input");
+    addCategory.id = addCategoryLabel.htmlFor;
+    addCategory.type = "text";
+    addCategory.maxLength = 40;
+    addCategory.required = true;
+    addCategory.placeholder = "e.g. Work or family";
+    var addCategoryField = document.createElement("div");
+    addCategoryField.className = "aw-dos-prompt-field";
+    var addPromptLabel = document.createElement("label");
+    addPromptLabel.htmlFor = "archivewiki-journal-prompt-new-text";
+    addPromptLabel.textContent = "Short prompt";
+    var addPrompt = document.createElement("textarea");
+    addPrompt.id = addPromptLabel.htmlFor;
+    addPrompt.maxLength = 180;
+    addPrompt.required = true;
+    addPrompt.rows = 2;
+    addPrompt.placeholder = "Write a question you'd like to answer in a future entry.";
+    var addPromptField = document.createElement("div");
+    addPromptField.className = "aw-dos-prompt-field";
+    var addButton = document.createElement("button");
+    addButton.type = "submit";
+    addButton.textContent = "Save prompt";
+
+    categoryField.appendChild(categoryLabel);
+    categoryField.appendChild(categorySelect);
+    promptField.appendChild(promptLabel);
+    promptField.appendChild(promptSelect);
+    picker.appendChild(categoryField);
+    picker.appendChild(promptField);
+    picker.appendChild(useButton);
+    picker.appendChild(status);
+    addForm.appendChild(addHeading);
+    addCategoryField.appendChild(addCategoryLabel);
+    addCategoryField.appendChild(addCategory);
+    addPromptField.appendChild(addPromptLabel);
+    addPromptField.appendChild(addPrompt);
+    addForm.appendChild(addCategoryField);
+    addForm.appendChild(addPromptField);
+    addForm.appendChild(addButton);
+    section.appendChild(heading);
+    section.appendChild(description);
+    section.appendChild(picker);
+    section.appendChild(addForm);
+    recentHeading.parentNode.insertBefore(section, recentHeading);
+
+    function allPrompts() {
+      var prompts = [];
+      Object.keys(journalPromptCategories).forEach(function (category) {
+        journalPromptCategories[category].forEach(function (text) {
+          prompts.push({ category: category, text: text });
+        });
+      });
+      return prompts.concat(readCustomJournalPrompts());
+    }
+
+    function refreshPrompts(preferredCategory) {
+      var prompts = allPrompts();
+      var categories = [];
+      prompts.forEach(function (prompt) {
+        if (categories.indexOf(prompt.category) < 0) categories.push(prompt.category);
+      });
+      var selectedCategory = preferredCategory || categorySelect.value;
+      while (categorySelect.firstChild) categorySelect.removeChild(categorySelect.firstChild);
+      categories.forEach(function (category) {
+        var option = document.createElement("option");
+        option.value = category;
+        option.textContent = category;
+        categorySelect.appendChild(option);
+      });
+      if (categories.indexOf(selectedCategory) >= 0) categorySelect.value = selectedCategory;
+      while (promptSelect.firstChild) promptSelect.removeChild(promptSelect.firstChild);
+      prompts.filter(function (prompt) {
+        return prompt.category === categorySelect.value;
+      }).forEach(function (prompt) {
+        var option = document.createElement("option");
+        option.value = prompt.text;
+        option.textContent = prompt.text;
+        promptSelect.appendChild(option);
+      });
+      useButton.disabled = promptSelect.options.length === 0;
+    }
+
+    categorySelect.addEventListener("change", function () { refreshPrompts(); });
+    useButton.addEventListener("click", function () {
+      var prompt = promptSelect.value;
+      if (!prompt) {
+        status.textContent = "Choose a prompt first.";
+        return;
+      }
+      try {
+        var date = new Date();
+        var pageId = "journal:" + date.getFullYear() + "-" +
+          String(date.getMonth() + 1).padStart(2, "0") + "-" +
+          String(date.getDate()).padStart(2, "0");
+        window.sessionStorage.setItem(pendingJournalPromptKey, JSON.stringify({ pageId: pageId, text: prompt }));
+        window.location.assign("/doku.php?" + new URLSearchParams({ id: pageId, do: "edit" }).toString());
+      } catch (_) {
+        status.textContent = "The prompt could not be opened. Check that site storage is available and try again.";
+      }
+    });
+
+    addForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var category = addCategory.value.trim();
+      var text = addPrompt.value.trim();
+      if (!category || category.length > 40 || !text || text.length > 180) {
+        status.textContent = "Enter a category of 40 characters or fewer and a prompt of 180 characters or fewer.";
+        return;
+      }
+      var prompts = readCustomJournalPrompts();
+      if (prompts.length >= 100) {
+        status.textContent = "Your personal prompt list has reached its 100-prompt limit.";
+        return;
+      }
+      if (allPrompts().some(function (prompt) {
+        return prompt.category.toLowerCase() === category.toLowerCase() &&
+          prompt.text.toLowerCase() === text.toLowerCase();
+      })) {
+        status.textContent = "That prompt is already in this category.";
+        return;
+      }
+      prompts.push({ category: category, text: text });
+      try {
+        window.localStorage.setItem(journalPromptsKey, JSON.stringify(prompts));
+        addPrompt.value = "";
+        refreshPrompts(category);
+        status.textContent = "Prompt saved on this Mac for this wiki.";
+      } catch (_) {
+        status.textContent = "The prompt could not be saved. Check that site storage is available and try again.";
+      }
+    });
+    refreshPrompts();
+  }
+
+  function applyPendingJournalPrompt() {
+    var url = new URL(window.location.href);
+    if (url.searchParams.get("do") !== "edit") return;
+    var pageId = url.searchParams.get("id") || "";
+    if (!/^journal:\d{4}-\d{2}-\d{2}$/.test(pageId)) return;
+    var pending;
+    try {
+      pending = JSON.parse(window.sessionStorage.getItem(pendingJournalPromptKey) || "null");
+    } catch (_) {
+      return;
+    }
+    if (!pending || pending.pageId !== pageId || typeof pending.text !== "string") return;
+    var editor = document.getElementById("wiki__text");
+    if (!editor) return;
+    try {
+      window.sessionStorage.removeItem(pendingJournalPromptKey);
+    } catch (_) {}
+    var insertion = "Prompt: " + pending.text + "\n\n";
+    if (editor.value.indexOf(insertion.trim()) < 0) {
+      editor.value = editor.value.trim() ? editor.value.replace(/\s*$/, "\n\n") + insertion : insertion;
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+      editor.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    editor.focus();
+    editor.setSelectionRange(editor.value.length, editor.value.length);
+  }
+
   function initializeRecentPages() {
     var pageId = currentPageId();
     if (pageId === null) return;
@@ -346,6 +595,10 @@ const APP_UI_SCRIPT: &str = r##"
       renderRecentPages();
       installNewPageForm();
       return;
+    }
+    if (pageId === "journal:start") {
+      var journalPage = document.querySelector("#dokuwiki__content .page") || document.querySelector("#dokuwiki__content");
+      if (journalPage) installJournalPromptPicker(journalPage);
     }
 
     var pages = readRecentPages().filter(function (page) { return page.id !== pageId; });
@@ -357,6 +610,7 @@ const APP_UI_SCRIPT: &str = r##"
 
   function initializeAppUi() {
     installToolbar();
+    applyPendingJournalPrompt();
     initializeRecentPages();
   }
 
@@ -5064,8 +5318,10 @@ fn appearance_script(default_mode: &str) -> String {
 }
 
 fn app_ui_script(l: &Layout) -> String {
-    let key = recent_pages_storage_key(&l.profile_id);
-    APP_UI_SCRIPT.replace("archivewiki.recent-pages", &key)
+    APP_UI_SCRIPT
+        .replace("archivewiki.recent-pages", &recent_pages_storage_key(&l.profile_id))
+        .replace("archivewiki.journal-prompts", &journal_prompts_storage_key(&l.profile_id))
+        .replace("archivewiki.pending-journal-prompt", &pending_journal_prompt_storage_key(&l.profile_id))
 }
 
 fn recent_pages_storage_key(profile_id: &str) -> String {
@@ -5073,6 +5329,22 @@ fn recent_pages_storage_key(profile_id: &str) -> String {
         "archivewiki.recent-pages".to_owned()
     } else {
         format!("archivewiki.recent-pages.{profile_id}")
+    }
+}
+
+fn journal_prompts_storage_key(profile_id: &str) -> String {
+    if profile_id == DEFAULT_WIKI_ID {
+        "archivewiki.journal-prompts".to_owned()
+    } else {
+        format!("archivewiki.journal-prompts.{profile_id}")
+    }
+}
+
+fn pending_journal_prompt_storage_key(profile_id: &str) -> String {
+    if profile_id == DEFAULT_WIKI_ID {
+        "archivewiki.pending-journal-prompt".to_owned()
+    } else {
+        format!("archivewiki.pending-journal-prompt.{profile_id}")
     }
 }
 
@@ -6267,9 +6539,9 @@ fn main() {
 mod tests {
     use super::{
         active_wiki_profile, app_path, delete_wiki_profile, initial_wiki_route, profile_session_name,
-        plugin_matches_hash_snapshot, recent_pages_storage_key, release_asset_sha256_from_json,
-        rename_wiki_profile, startup_action, unique_path, validate_wiki_name, wiki_profiles,
-        wiki_url_with_session_token, STARTUP_HTML,
+        journal_prompts_storage_key, pending_journal_prompt_storage_key, plugin_matches_hash_snapshot,
+        recent_pages_storage_key, release_asset_sha256_from_json, rename_wiki_profile, startup_action, unique_path,
+        validate_wiki_name, wiki_profiles, wiki_url_with_session_token, APP_UI_SCRIPT, STARTUP_HTML,
     };
 
     #[test]
@@ -6449,6 +6721,23 @@ mod tests {
             recent_pages_storage_key("wiki-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
             "archivewiki.recent-pages.wiki-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         );
+    }
+
+    #[test]
+    fn journal_prompts_are_kept_separate_for_each_wiki() {
+        assert_eq!(journal_prompts_storage_key("default"), "archivewiki.journal-prompts");
+        assert_eq!(
+            journal_prompts_storage_key("wiki-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+            "archivewiki.journal-prompts.wiki-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        );
+        assert_eq!(
+            pending_journal_prompt_storage_key("default"),
+            "archivewiki.pending-journal-prompt"
+        );
+        assert!(APP_UI_SCRIPT.contains("What is one small moment from today worth remembering?"));
+        assert!(APP_UI_SCRIPT.contains("Save prompt"));
+        assert!(APP_UI_SCRIPT.contains("Prompt: "));
+        assert!(APP_UI_SCRIPT.contains("getElementById(\"wiki__text\")"));
     }
 
     #[test]

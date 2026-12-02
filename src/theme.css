@@ -438,3 +438,93 @@
   html[data-aw-theme="dark"] #dokuwiki__header .logo img {
     content: url("/lib/exe/fetch.php?media=wiki:logo_dark.png");
   }
+
+#archivewiki-journal-prompts {
+  margin: 1.5rem 0;
+  padding: .8rem 1rem;
+  border: 2px solid var(--aw-dos-dark-gray);
+  background: var(--aw-dos-light-gray);
+}
+
+#archivewiki-journal-prompts > h2 {
+  margin-top: 0;
+}
+
+#archivewiki-journal-prompts .aw-dos-prompt-picker,
+#archivewiki-journal-prompts .aw-dos-prompt-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: .6rem;
+}
+
+#archivewiki-journal-prompts .aw-dos-prompt-field {
+  flex: 1 1 12rem;
+}
+
+#archivewiki-journal-prompts label,
+#archivewiki-journal-prompts .aw-dos-prompt-add h3 {
+  display: block;
+  margin: 0 0 .25rem;
+  font-weight: 700;
+}
+
+#archivewiki-journal-prompts select,
+#archivewiki-journal-prompts input,
+#archivewiki-journal-prompts textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-height: 2.4rem;
+  padding: .4rem;
+  border: 2px inset var(--aw-dos-gray);
+  border-radius: 0;
+  background: var(--aw-dos-white);
+  color: var(--aw-dos-black);
+  font: inherit;
+}
+
+#archivewiki-journal-prompts textarea {
+  resize: vertical;
+}
+
+#archivewiki-journal-prompts button {
+  min-height: 2.4rem;
+  padding: .4rem .7rem;
+  border: 2px outset var(--aw-dos-gray);
+  border-radius: 0;
+  background: var(--aw-dos-light-gray);
+  color: var(--aw-dos-black);
+  font: inherit;
+  cursor: pointer;
+}
+
+#archivewiki-journal-prompts button:disabled {
+  cursor: not-allowed;
+  opacity: .6;
+}
+
+#archivewiki-journal-prompts :focus-visible {
+  outline: 3px solid var(--aw-dos-focus);
+  outline-offset: 2px;
+}
+
+#archivewiki-journal-prompts .aw-dos-prompt-status {
+  flex-basis: 100%;
+  min-height: 1.4em;
+  margin: 0;
+}
+
+#archivewiki-journal-prompts .aw-dos-prompt-add {
+  margin-top: 1rem;
+  padding-top: .8rem;
+  border-top: 1px solid var(--aw-dos-dark-gray);
+}
+
+#archivewiki-journal-prompts .aw-dos-prompt-add h3 {
+  flex-basis: 100%;
+}
+
+#archivewiki-journal-prompts .aw-dos-prompt-add textarea {
+  min-height: 4rem;
+}
