@@ -23,7 +23,7 @@ Keep notes, useful details, family stories, and sources you want to find again. 
 
   * [[journal:start|Journal]] — dated entries and notes
   * [[genealogy:start|Family history]] — people, relationships, and sources
-  * [[portfolio:start|Details for forms]] — work, education, and address history
+  * [[portfolio:start|Portfolio]] — professional profile, work, education, and address history
   * [[reference:start|Reference]] — useful links and information to keep
   * [[bible:start|WEB Bible]] — read or make study notes
 

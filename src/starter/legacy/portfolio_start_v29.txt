@@ -1,0 +1,20 @@
+====== Details for forms ======
+
+Keep details you are often asked for on forms, such as where you have lived, your work history, and your education. Enter only what you need; optional details can be left blank.
+
+<WRAP aw-portfolio-actions>
+<WRAP aw-portfolio-action>
+[[portfolio:residential|Residential history]]
+//Addresses and dates requested on forms//
+</WRAP>
+<WRAP aw-portfolio-action>
+[[portfolio:employment|Employment history]]
+//Workplaces, roles, and dates//
+</WRAP>
+<WRAP aw-portfolio-action>
+[[portfolio:credentials|Education and credentials]]
+//Degrees, licenses, and certificates//
+</WRAP>
+</WRAP>
+
+**Privacy:** These details are stored in your local wiki. Avoid passwords, Social Security numbers, and full bank or account numbers. Keep regular backups.

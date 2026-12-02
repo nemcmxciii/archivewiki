@@ -177,11 +177,17 @@ flow described above. This is a guard against other software on your Mac reachin
 access to your account.
 
 ## Starter structure
-On first run ArchiveWiki adds, only where nothing exists yet: a start page and sidebar; Journal, Family history, Details for forms
-(residential / employment / credentials tables) and Reference sections;
+On first run ArchiveWiki adds, only where nothing exists yet: a start page and sidebar; Journal, Family history, Portfolio
+(a profile overview plus residential / employment / credentials pages) and Reference sections;
 page templates for Family history and Journal (new pages in those sections start from them); and a friendlier "page not found" message.
 ArchiveWiki refreshes a starter page only when it still matches the previous built-in version, so your edits are preserved.
 Missing starter pages may be added when a future release updates the starter content.
+
+## Portfolio
+
+The **Portfolio** section is a private, local profile for keeping a short professional headline, introduction, skills,
+location, work experience, education, credentials, and residential history together. Open **Edit your profile overview**
+to replace the example guidance with your own details. The profile is stored in the local wiki and is not published online.
 When upgrading from an earlier layout (Inbox, People, Records, Field Manual), pages from the old layout are removed only if you never
 edited them; anything you changed stays where it is.
 

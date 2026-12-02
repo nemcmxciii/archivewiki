@@ -528,3 +528,49 @@
 #archivewiki-journal-prompts .aw-dos-prompt-add textarea {
   min-height: 4rem;
 }
+
+.wrap_aw-dos-portfolio-profile {
+  margin: 0 0 1.4rem;
+  border: 2px solid var(--aw-dos-dark-gray);
+  background: var(--aw-dos-white);
+  color: var(--aw-dos-black);
+}
+
+.wrap_aw-dos-portfolio-banner {
+  padding: .6rem .9rem;
+  border-bottom: 2px solid var(--aw-dos-dark-blue);
+  background: var(--aw-dos-dark-blue);
+  color: var(--aw-dos-bright-cyan);
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+
+.wrap_aw-dos-portfolio-intro {
+  padding: .9rem 1rem 1rem;
+}
+
+.wrap_aw-dos-portfolio-intro h3 {
+  margin-top: 0;
+  padding-bottom: .45rem;
+  border-bottom: 2px solid var(--aw-dos-gray);
+}
+
+.wrap_aw-dos-portfolio-intro p {
+  max-width: 52rem;
+}
+
+.wrap_aw-dos-portfolio-intro a {
+  display: inline-block;
+  padding: .45rem .7rem;
+  border: 2px outset var(--aw-dos-gray);
+  background: var(--aw-dos-light-gray);
+  color: var(--aw-dos-black);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.wrap_aw-dos-portfolio-intro a:hover,
+.wrap_aw-dos-portfolio-intro a:focus-visible {
+  background: var(--aw-dos-cyan);
+  color: var(--aw-dos-black);
+}

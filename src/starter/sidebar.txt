@@ -3,6 +3,6 @@
   * [[start|Home]]
   * [[journal:start|Journal]]
   * [[genealogy:start|Family history]]
-  * [[portfolio:start|Details for forms]]
+  * [[portfolio:start|Portfolio]]
   * [[reference:start|Reference]]
   * [[bible:start|WEB Bible]]
