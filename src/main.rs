@@ -54,12 +54,16 @@ const FAVICON_ICO: &[u8] = include_bytes!("../assets/branding/favicon.ico");
 const TOUCH_ICON_PNG: &[u8] = include_bytes!("../assets/branding/apple-touch-icon.png");
 // logo.png is a wide DOS-style mark and bitmap wordmark. DokuWiki draws it at 64px high, keeping its title
 // text only for screen readers.
-const BRANDING_VERSION: u32 = 20;
+const BRANDING_VERSION: u32 = 21;
 const LOGO_DARK_PNG: &[u8] = include_bytes!("../assets/branding/logo_dark.png");
-const PREVIOUS_LOGO_SHA256: &str = "93371ae6904d2e39f0ad2fce4de8423357c76d9c5ca78fbdc43b8a38207c008c";
-const PREVIOUS_DARK_LOGO_SHA256: &str = "5c6dc1667df88962e86902d0f794a685b94f3d44a0d3117d80a7e20b8b8e809e";
-const PREVIOUS_FAVICON_SHA256: &str = "28b753903631319e446f505e53fda59bc4a4a609f46133fb55943465a2a67acd";
-const PREVIOUS_TOUCH_ICON_SHA256: &str = "21c8586cbd8b658481730b91ccb4b6ce9e4680f4b2bfd15abaa0997f1adf6eb6";
+const PREVIOUS_LOGO_SHA256: &[&str] = &[
+    "93371ae6904d2e39f0ad2fce4de8423357c76d9c5ca78fbdc43b8a38207c008c",
+    // ArchiveWiki's earlier compass-and-book logo, still present in some existing wikis.
+    "5730083132450efd4b9102aaa71301febe61027a7c6c9ea468d9ce31780e7679",
+];
+const PREVIOUS_DARK_LOGO_SHA256: &[&str] = &["5c6dc1667df88962e86902d0f794a685b94f3d44a0d3117d80a7e20b8b8e809e"];
+const PREVIOUS_FAVICON_SHA256: &[&str] = &["28b753903631319e446f505e53fda59bc4a4a609f46133fb55943465a2a67acd"];
+const PREVIOUS_TOUCH_ICON_SHA256: &[&str] = &["21c8586cbd8b658481730b91ccb4b6ce9e4680f4b2bfd15abaa0997f1adf6eb6"];
 const THEME_CSS: &str = include_str!("theme.css");
 const LEGACY_THEME_CSS_V3: &str = r#"/* ArchiveWiki theme v3: system font, and dark mode that follows macOS (or View > Appearance) */
 body, #dokuwiki__site, input, button, select, textarea {
@@ -4159,9 +4163,9 @@ fn create_wiki_profile(l: &Layout, name: &str, import: Option<&Path>) -> Result<
     Ok(profile)
 }
 
-fn install_branding_asset(path: &Path, bytes: &[u8], previous_sha256: &str) {
+fn install_branding_asset(path: &Path, bytes: &[u8], previous_sha256: &[&str]) {
     let replace = !path.exists()
-        || snapshot::sha256_file(path).is_ok_and(|current| current == previous_sha256);
+        || snapshot::sha256_file(path).is_ok_and(|current| previous_sha256.contains(&current.as_str()));
     if replace {
         let _ = fs::write(path, bytes);
     }
@@ -7105,7 +7109,7 @@ mod tests {
         let css = std::fs::read_to_string(wiki.join("conf/userstyle.css")).unwrap();
         assert!(css.contains("/* Keep this user style. */"));
         assert!(css.contains("#dw__toc {\n    display: none !important;"));
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-branding")).unwrap(), "20");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-branding")).unwrap(), "21");
         let media = wiki.join("data/media/wiki");
         assert_eq!(std::fs::read(media.join("logo.png")).unwrap(), super::LOGO_PNG);
         assert_eq!(std::fs::read(media.join("logo_dark.png")).unwrap(), super::LOGO_DARK_PNG);
@@ -7122,8 +7126,9 @@ mod tests {
         std::fs::write(&custom, b"user artwork").unwrap();
         let previous_sha256 = super::snapshot::sha256_file(&previous).unwrap();
 
-        super::install_branding_asset(&previous, b"new DOS artwork", &previous_sha256);
-        super::install_branding_asset(&custom, b"new DOS artwork", &previous_sha256);
+        let recognized_digests = ["older known artwork", previous_sha256.as_str()];
+        super::install_branding_asset(&previous, b"new DOS artwork", &recognized_digests);
+        super::install_branding_asset(&custom, b"new DOS artwork", &recognized_digests);
 
         assert_eq!(std::fs::read(previous).unwrap(), b"new DOS artwork");
         assert_eq!(std::fs::read(custom).unwrap(), b"user artwork");
