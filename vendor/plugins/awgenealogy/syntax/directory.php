@@ -11,12 +11,13 @@ class syntax_plugin_awgenealogy_directory extends SyntaxPlugin
 
     public function connectTo($mode)
     {
-        $this->Lexer->addSpecialPattern('{{people>}}', $mode, 'plugin_awgenealogy_directory');
+        $this->Lexer->addSpecialPattern('\{\{people>\}\}', $mode, 'plugin_awgenealogy_directory');
+        $this->Lexer->addSpecialPattern('\{\{people>recent\}\}', $mode, 'plugin_awgenealogy_directory');
     }
 
     public function handle($match, $state, $pos, $handler)
     {
-        return true;
+        return ['recent' => $match === '{{people>recent}}'];
     }
 
     public function render($format, $renderer, $data)
@@ -24,7 +25,13 @@ class syntax_plugin_awgenealogy_directory extends SyntaxPlugin
         if ($format !== 'xhtml') return true;
         /** @var helper_plugin_awgenealogy $h */
         $h = plugin_load('helper', 'awgenealogy');
+        if (!empty($data['recent'])) {
+            $renderer->info['cache'] = false;
+            $renderer->doc .= $h->recentListHtml($h->recentPeople(), 'Recently updated people');
+            return true;
+        }
         $people = $h->allPeople();
+        $renderer->info['cache'] = false;
         if (!$people) {
             $renderer->doc .= '<p class="awg-directory-empty">Your people list is empty. Add a person above to get started.</p>';
             return true;

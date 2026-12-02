@@ -142,6 +142,7 @@ class action_plugin_awgenealogy extends ActionPlugin
             $fields[$key] = $h->cleanValue($input[$key] ?? '', 500);
         }
         if ($role === 'child') $fields['sex'] = $h->cleanValue($input['sex'] ?? '', 20);
+        $updateProfile = !empty($input['update_profile']) && $explicitId !== '';
         $id = $explicitId;
         $existing = false;
         if ($id !== '') {
@@ -156,10 +157,7 @@ class action_plugin_awgenealogy extends ActionPlugin
             $base = cleanID('genealogy:' . str_replace(':', ' ', $name));
             $id = $base;
             if (page_exists($id) && $h->findBlock(rawWiki($id))) {
-                $existing = true;
-                if (auth_quickaclcheck($id) < AUTH_EDIT || checklock($id) !== false) {
-                    return ['error' => 'A matching person page cannot be edited right now.'];
-                }
+                return ['error' => 'A person with this name already exists. Choose the existing person from the suggestions, or add a distinguishing detail to the name.'];
             } else {
                 for ($i = 2; page_exists($id) || isset($reserved[$id]); $i++) $id = $base . '_' . $i;
                 if (auth_quickaclcheck($id) < AUTH_CREATE) return ['error' => 'You don\'t have permission to create a person page here.'];
@@ -167,7 +165,13 @@ class action_plugin_awgenealogy extends ActionPlugin
         }
         if (isset($reserved[$id])) return ['error' => 'The same person was entered more than once in this Family Group Sheet.'];
         $reserved[$id] = true;
-        return ['id' => $id, 'name' => $name, 'fields' => $fields, 'existing' => $existing, 'explicit' => $explicitId !== ''];
+        return [
+            'id' => $id,
+            'name' => $name,
+            'fields' => $fields,
+            'existing' => $existing,
+            'update_profile' => $updateProfile,
+        ];
     }
 
     private function saveFamily($h, $familyId, $isNew)
@@ -262,9 +266,10 @@ class action_plugin_awgenealogy extends ActionPlugin
 
         foreach (array_merge(array_values($members), $children) as $person) {
             if ($person['existing']) {
+                if (!$person['update_profile']) continue;
                 $changes = ['name' => $person['name']];
                 foreach (['born', 'birthplace', 'born_source', 'birthplace_source', 'died', 'deathplace', 'died_source', 'deathplace_source', 'sex'] as $key) {
-                    if (isset($person['fields'][$key]) && ($person['explicit'] || $person['fields'][$key] !== '')) {
+                    if (isset($person['fields'][$key])) {
                         $changes[$key] = $person['fields'][$key];
                     }
                 }
@@ -280,6 +285,7 @@ class action_plugin_awgenealogy extends ActionPlugin
 
         foreach ($children as $child) {
             if ($child['relationship'] !== 'biological') continue;
+            if ($child['existing'] && !$child['update_profile']) continue;
             $links = [];
             foreach (['father', 'mother'] as $role) {
                 if (!isset($members[$role])) continue;

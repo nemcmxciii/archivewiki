@@ -1,7 +1,7 @@
 base   awgenealogy
 author ArchiveWiki
 email  archivewiki@localhost
-date   2026-11-26
+date   2026-12-02
 name   ArchiveWiki Genealogy
-desc   Person search and linking, family group sheets, and family connections
+desc   Family Group Sheets, person search, and family connections
 url    https://github.com/nemcmxciii/archivewiki

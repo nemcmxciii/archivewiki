@@ -63,9 +63,14 @@ jQuery(function () {
             $input.attr('aria-controls', $list.attr('id'));
             if ($id.val()) {
                 $lookup.find('.awg-person-clear').prop('hidden', false);
-                $message.text(linkOnly
-                    ? 'This existing person will be linked; their details will not be changed.'
-                    : 'This existing person is linked. Changes to the details below update their person page.');
+                if (linkOnly) {
+                    $message.text('This existing person will be linked; their details will not be changed.');
+                } else {
+                    var $record = $lookup.closest('.awg-family-member, .awg-child-row');
+                    $record.find('.awg-person-profile-update').prop('hidden', false).find('input').prop('checked', false);
+                    $record.find('.awg-person-profile-fields input[type=text], .awg-person-profile-fields select').prop('readonly', true);
+                    $message.text('Linked. Their profile stays unchanged unless you choose to update it below.');
+                }
             }
         });
 
@@ -153,6 +158,7 @@ jQuery(function () {
             var $record = $lookup.closest('.awg-family-member, .awg-child-row, .awg-card');
             $lookup.find('.awg-person-id').val(person.id);
             $lookup.find('.awg-person-input').val(person.name);
+            $record.find('.awg-family-details').prop('open', true);
             ['name', 'born', 'birthplace', 'born_source', 'birthplace_source', 'died', 'deathplace', 'died_source', 'deathplace_source', 'sex'].forEach(function (field) {
                 var $field = $record.find('[name$="[' + field + ']"]');
                 if ($field.length) $field.val(person[field] || '');
@@ -161,7 +167,9 @@ jQuery(function () {
                 $record.find('input[type=text]').prop('readonly', true);
                 $lookup.find('.awg-person-message').text('This person will be linked; their details will not be changed.');
             } else {
-                $lookup.find('.awg-person-message').text('This existing person is linked. Changes to the details below update their person page.');
+                $record.find('.awg-person-profile-update').prop('hidden', false).find('input').prop('checked', false);
+                $record.find('.awg-person-profile-fields input[type=text], .awg-person-profile-fields select').prop('readonly', true);
+                $lookup.find('.awg-person-message').text('Linked. Their profile stays unchanged unless you choose to update it below.');
             }
             $lookup.find('.awg-person-clear').prop('hidden', false);
             closeList($lookup);
@@ -172,6 +180,8 @@ jQuery(function () {
             $lookup.find('.awg-person-id').val('');
             $lookup.find('.awg-person-input').val('');
             $record.find('input[type=text]').val('').prop('readonly', false);
+            $record.find('.awg-person-profile-update').prop('hidden', true).find('input').prop('checked', false);
+            $record.find('.awg-family-details').prop('open', false);
             $lookup.find('.awg-person-clear').prop('hidden', true);
             $lookup.find('.awg-person-input').trigger('input');
             $lookup.find('.awg-person-message').text(linkOnly
@@ -181,6 +191,16 @@ jQuery(function () {
         }).on('focusout', '.awg-person-input', function () {
             var $lookup = $(this).closest('.awg-person-lookup');
             setTimeout(function () { if (!$lookup.find('.awg-person-suggestions :focus').length) closeList($lookup); }, 100);
+        });
+
+        $container.on('change', '.awg-person-profile-update input', function () {
+            var $checkbox = $(this), $record = $checkbox.closest('.awg-family-member, .awg-child-row');
+            var $lookup = $record.find('.awg-person-lookup');
+            $record.find('.awg-person-profile-fields input[type=text], .awg-person-profile-fields select')
+                .prop('readonly', !$checkbox.prop('checked'));
+            $lookup.find('.awg-person-message').text($checkbox.prop('checked')
+                ? 'Changes to the details below will update this person’s profile when you save.'
+                : 'Linked. Their profile stays unchanged unless you choose to update it below.');
         });
     });
 
@@ -204,6 +224,7 @@ jQuery(function () {
         $row.find('input[type=hidden]').val('');
         $row.find('.awg-person-input').val('');
         $row.find('.awg-person-clear').prop('hidden', true);
+        $row.find('.awg-person-profile-update').prop('hidden', true).find('input').prop('checked', false);
         $row.find('.awg-person-message').text('Choose an existing person to link them, or enter a name to create a person page when you save.');
         $row.find('.awg-person-suggestions').prop('hidden', true).empty();
         $row.find('input[type=text]').prop('readonly', false);

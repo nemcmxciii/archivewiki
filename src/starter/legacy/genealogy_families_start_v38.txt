@@ -1,0 +1,15 @@
+====== Family Group Sheets ======
+
+Record one family unit or partnership per sheet. Bring together partners or parents, their children, relationship types, dates, places, and sources. Start with the information you know and fill in details later.
+
+===== Create a Family Group Sheet =====
+
+Select existing people to connect their pages to this sheet, or enter new names to create person pages. Add relationship details, children, and source citations. Changes to a person's details update their person page.
+
+{{familygroup>new}}
+
+===== Your Family Group Sheets =====
+
+Saved sheets appear here. Open one to review or update it; the people on each sheet link to their individual pages. Use a separate sheet for each partnership. Changing a relationship type does not automatically remove older parent links from person pages.
+
+{{families>}}

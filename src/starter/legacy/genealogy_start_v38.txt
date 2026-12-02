@@ -1,0 +1,28 @@
+====== Genealogy ======
+
+Build your family history one family at a time. Family Group Sheets bring partners or parents, children, relationships, and sources together. Start with the names you know; you can add details as you learn more.
+
+===== Family Group Sheets =====
+
+Create one sheet for each family unit or partnership. Link people who already have pages, add new people as needed, and record relationship types and sources.
+
+[[genealogy:families:start|Open Family Group Sheets]]
+
+===== Add a person =====
+
+Enter a name to create a person page. Dates and places are optional, so it is fine to leave them blank.
+
+{{newperson>}}
+
+===== Find a person =====
+
+Search by name, date, or place. Open a person's page to see their details, connected Family Group Sheets, sources, and notes.
+
+{{people>}}
+
+===== Helpful to know =====
+
+  * You can add details or correct them later. Nothing needs to be complete before you begin.
+  * Use a separate sheet for each partnership, and add sources so you can find the original records again.
+
+Your family pages and research are stored in this wiki on this Mac.

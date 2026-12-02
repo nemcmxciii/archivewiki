@@ -1038,7 +1038,7 @@ fn update_theme_cache_seed(wiki: &Path) {
 }
 
 // Starter structure, installed on first run; new pages are added and untouched built-in pages may be refreshed.
-const STARTER_VERSION: u32 = 38;
+const STARTER_VERSION: u32 = 39;
 const GENEALOGY_TEMPLATE_V36: &str = concat!(
     "====== @!!PAGE@ ======\n\n",
     "<person>\n",
@@ -4235,6 +4235,21 @@ fn install_starter(wiki: &Path) -> Result<()> {
         &[
             (
                 "data/pages/genealogy/start.txt",
+                include_str!("starter/legacy/genealogy_start_v38.txt"),
+                include_str!("starter/genealogy_start.txt"),
+            ),
+            (
+                "data/pages/genealogy/_template.txt",
+                include_str!("starter/legacy/genealogy_template_v38.txt"),
+                include_str!("starter/genealogy_template.txt"),
+            ),
+            (
+                "data/pages/genealogy/families/start.txt",
+                include_str!("starter/legacy/genealogy_families_start_v38.txt"),
+                include_str!("starter/genealogy_families_start.txt"),
+            ),
+            (
+                "data/pages/genealogy/start.txt",
                 include_str!("starter/legacy/genealogy_start_v36.txt"),
                 include_str!("starter/genealogy_start.txt"),
             ),
@@ -4755,6 +4770,19 @@ const AWGENEALOGY_V9_HASHES: &[(&str, &str)] = &[
     ("syntax/pedigree.php", "79e149c9df14e9f179689200e435467a5937a01707d35d536d76d324c74e5051"),
     ("syntax/person.php", "a1cf08bbbc587c1e4b66fe0d6e3bd72d3d59190c6f4cd599babfbe01dd481934"),
 ];
+const AWGENEALOGY_V10_HASHES: &[(&str, &str)] = &[
+    ("action.php", "cdb842e0f8e60b3e81f958ce8a18b2df68581fc57cd28245917b85ecc3695a88"),
+    ("helper.php", "29ad8ceb5d5000d230ddaf5438e87a797237cd62beca9ed2a0760cefe798b940"),
+    ("plugin.info.txt", "f0a12512f56e7787aeb46565dedb915ab8746917d01a824f34f9e87c02ccdb11"),
+    ("print.css", "5bb3b7ac317da8ab75039d8986ac0f390fcab1436d0cd37b16173e67bb746d51"),
+    ("script.js", "3879b3c972f148e4f3a9b1e98b0c816f110159da851b2d619a3691e4ff7504ac"),
+    ("style.css", "f9126c8bab9b83151926d2acb7fa31a7a641c830a2b2dcfa6368babf2c1d5043"),
+    ("syntax/directory.php", "871a508aa934bbd157acb1e202e484cc88ac1441bef44325f22f4aff823ff0f5"),
+    ("syntax/familygroup.php", "02b7fdb37dabec4eb9e63061f704d9c13db57007c31a107fe9186e1e7d42c0a5"),
+    ("syntax/newperson.php", "42aef5e0f1ac783ee157a31182c888a3c667895197178fac4383df9dafef1299"),
+    ("syntax/pedigree.php", "79e149c9df14e9f179689200e435467a5937a01707d35d536d76d324c74e5051"),
+    ("syntax/person.php", "a1cf08bbbc587c1e4b66fe0d6e3bd72d3d59190c6f4cd599babfbe01dd481934"),
+];
 const AWGENEALOGY_PRE_FAMILY_GROUP_HASHES: &[(&str, &str)] = &[
     ("action.php", "22035636a43cf5a585a64031c63dff2b941777b796207d992d82c8dae75ff29b"),
     ("helper.php", "ac6238f91dc6777119dcc8be1fc7f63c57bcd93d46847a5ff345b10cfe53b8cd"),
@@ -4813,7 +4841,8 @@ fn upgrade_unmodified_awgenealogy(src: &Path, dst: &Path, target_root: &Path) {
             }
         }
     }
-    let matches_known_release = plugin_matches_hash_snapshot(dst, &actual, AWGENEALOGY_V9_HASHES)
+    let matches_known_release = plugin_matches_hash_snapshot(dst, &actual, AWGENEALOGY_V10_HASHES)
+        || plugin_matches_hash_snapshot(dst, &actual, AWGENEALOGY_V9_HASHES)
         || plugin_matches_hash_snapshot(dst, &actual, AWGENEALOGY_V8_HASHES)
         || plugin_matches_hash_snapshot(dst, &actual, AWGENEALOGY_V7_HASHES)
         || plugin_matches_hash_snapshot(dst, &actual, AWGENEALOGY_V6_HASHES)
@@ -7068,7 +7097,7 @@ mod tests {
         assert!(plugin_matches_hash_snapshot(
             &source,
             &files,
-            super::AWGENEALOGY_V9_HASHES
+            super::AWGENEALOGY_V10_HASHES
         ));
     }
 
@@ -7300,7 +7329,7 @@ mod tests {
         install_starter(&wiki).unwrap();
 
         assert_eq!(std::fs::read_to_string(&home).unwrap(), include_str!("starter/start.txt"));
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "38");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "39");
 
         let customized = include_str!("starter/legacy/start_v35.txt").replace(
             "A place to keep what matters",
@@ -7404,7 +7433,7 @@ mod tests {
         );
         assert_eq!(
             std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(),
-            "38"
+            "39"
         );
         std::fs::remove_dir_all(support).unwrap();
     }
@@ -7430,8 +7459,84 @@ mod tests {
         );
         assert_eq!(
             std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(),
-            "38"
+            "39"
         );
+        std::fs::remove_dir_all(support).unwrap();
+    }
+
+    #[test]
+    fn genealogy_v38_pages_migrate_only_when_unchanged_and_keep_family_records() {
+        let support = std::env::temp_dir().join(format!(
+            "archivewiki-genealogy-v38-{}",
+            super::random_token()
+        ));
+        let pristine = support.join("pristine");
+        let customized = support.join("customized");
+        for (wiki, customize_start) in [(&pristine, false), (&customized, true)] {
+            let genealogy = wiki.join("data/pages/genealogy");
+            std::fs::create_dir_all(genealogy.join("families")).unwrap();
+            let mut start = include_str!("starter/legacy/genealogy_start_v38.txt").to_owned();
+            if customize_start {
+                start = start.replace("Build your family history", "My personal genealogy");
+            }
+            std::fs::write(genealogy.join("start.txt"), start).unwrap();
+            std::fs::write(
+                genealogy.join("_template.txt"),
+                include_str!("starter/legacy/genealogy_template_v38.txt"),
+            )
+            .unwrap();
+            std::fs::write(
+                genealogy.join("families/start.txt"),
+                include_str!("starter/legacy/genealogy_families_start_v38.txt"),
+            )
+            .unwrap();
+            std::fs::write(
+                genealogy.join("person.txt"),
+                "<person>\nname: Saved Person\n</person>\n",
+            )
+            .unwrap();
+            std::fs::write(
+                genealogy.join("families/saved.txt"),
+                "<family>\ntitle: Saved Family\nfather: genealogy:person\n</family>\n",
+            )
+            .unwrap();
+            std::fs::write(wiki.join(".archivewiki-starter"), "38").unwrap();
+            install_starter(wiki).unwrap();
+        }
+
+        let start =
+            std::fs::read_to_string(pristine.join("data/pages/genealogy/start.txt")).unwrap();
+        assert!(start.contains("[[genealogy:families:start|Create a Family Group Sheet]]"));
+        assert!(start.contains("{{people>recent}}"));
+        assert!(start.contains("A simple way to begin"));
+        let family_start =
+            std::fs::read_to_string(pristine.join("data/pages/genealogy/families/start.txt"))
+                .unwrap();
+        assert!(family_start.contains("{{families>recent}}"));
+        assert!(
+            family_start.contains("Existing profiles stay unchanged unless you explicitly choose")
+        );
+        let template =
+            std::fs::read_to_string(pristine.join("data/pages/genealogy/_template.txt")).unwrap();
+        assert!(!template.contains("Family and relationships"));
+        assert!(template.contains("Add a short account of this person's life."));
+        assert_eq!(
+            std::fs::read_to_string(customized.join("data/pages/genealogy/start.txt")).unwrap(),
+            include_str!("starter/legacy/genealogy_start_v38.txt")
+                .replace("Build your family history", "My personal genealogy")
+        );
+        for wiki in [&pristine, &customized] {
+            let genealogy = wiki.join("data/pages/genealogy");
+            assert!(std::fs::read_to_string(genealogy.join("person.txt"))
+                .unwrap()
+                .contains("Saved Person"));
+            assert!(
+                std::fs::read_to_string(genealogy.join("families/saved.txt"))
+                    .unwrap()
+                    .contains("Saved Family")
+            );
+            assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "39");
+        }
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -7492,7 +7597,7 @@ mod tests {
             .unwrap()
             .contains("[[portfolio:profile|Open your professional profile]]"));
         assert_eq!(std::fs::read_to_string(saved_job).unwrap(), "====== My saved job ======\n");
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "38");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "39");
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -7526,7 +7631,7 @@ mod tests {
             .unwrap()
             .contains("====== @@Street address@@ — @@City, state, ZIP@@ ======"));
         assert_eq!(std::fs::read_to_string(saved_residence).unwrap(), "====== My saved residence ======\n");
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "38");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "39");
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -7554,7 +7659,7 @@ mod tests {
             std::fs::read_to_string(saved_job).unwrap(),
             "====== Acme — Archivist ======\n\n| Employer | Acme |\n| Job title | Archivist |\n"
         );
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "38");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "39");
         std::fs::remove_dir_all(support).unwrap();
     }
 

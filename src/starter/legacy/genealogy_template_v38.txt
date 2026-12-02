@@ -1,0 +1,27 @@
+====== @!!PAGE@ ======
+
+<person>
+name: @!!PAGE@
+sex: 
+born: 
+birthplace: 
+died: 
+deathplace: 
+father: 
+mother: 
+living: yes
+</person>
+
+===== Family and relationships =====
+
+Use Family Group Sheets to record this person's parents or partners, children, relationship types, and sources. Add other family notes here.
+
+===== Life story =====
+
+===== Timeline =====
+
+===== Sources =====
+
+Add one source per entry. Include the record or publication, date, archive or URL, and any page or certificate number.
+
+===== Research notes =====

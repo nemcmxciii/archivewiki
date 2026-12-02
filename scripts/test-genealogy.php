@@ -14,6 +14,7 @@ namespace {
     define('AUTH_CREATE', 4);
     $GLOBALS['archivewikiTestPages'] = [];
     $GLOBALS['archivewikiTestAcl'] = [];
+    $GLOBALS['archivewikiTestWikiRoot'] = sys_get_temp_dir() . '/archivewiki-genealogy-test-' . getmypid() . '-' . uniqid();
     $conf = ['datadir' => 'unused'];
 
     function cleanID($id) { return trim((string)$id); }
@@ -23,7 +24,12 @@ namespace {
     function auth_quickaclcheck($id) { return $GLOBALS['archivewikiTestAcl'][$id] ?? 16; }
     function rawWiki($id) { return $GLOBALS['archivewikiTestPages'][$id] ?? ''; }
     function hsc($text) { return htmlspecialchars((string)$text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
-    function wl($id) { return '/doku.php?id=' . rawurlencode($id); }
+    function wl($id, $more = '', $abs = false, $separator = '&')
+    {
+        if (is_array($more)) $more = http_build_query($more);
+        return '/doku.php?id=' . rawurlencode($id) . ($more !== '' ? $separator . $more : '');
+    }
+    function wikiFN($id) { return $GLOBALS['archivewikiTestWikiRoot'] . '/' . sha1($id) . '.txt'; }
     function script() { return '/doku.php'; }
     function getSecurityToken() { return 'test-security-token'; }
     function checklock($id) { return false; }
@@ -55,7 +61,10 @@ namespace {
     require dirname(__DIR__) . '/vendor/plugins/awgenealogy/helper.php';
     require dirname(__DIR__) . '/vendor/plugins/awgenealogy/action.php';
     require dirname(__DIR__) . '/vendor/plugins/awgenealogy/syntax/person.php';
+    require dirname(__DIR__) . '/vendor/plugins/awgenealogy/syntax/directory.php';
+    require dirname(__DIR__) . '/vendor/plugins/awgenealogy/syntax/familygroup.php';
 
+    mkdir($GLOBALS['archivewikiTestWikiRoot'], 0777, true);
     $GLOBALS['archivewikiTestPages'] = [
         'genealogy:alice' => "<person>\nname: Alice Example\n</person>",
         'genealogy:bob' => "<person>\nname: Bob Example\n</person>",
@@ -67,8 +76,52 @@ namespace {
 
     $helper = new \helper_plugin_awgenealogy();
     $GLOBALS['archivewikiTestHelper'] = $helper;
+    foreach ([
+        'genealogy:alice' => 1000000000,
+        'genealogy:bob' => 1100000000,
+        'genealogy:families:example' => 1200000000,
+    ] as $id => $mtime) {
+        file_put_contents(wikiFN($id), '');
+        touch(wikiFN($id), $mtime);
+    }
+    $recentPeople = $helper->recentPeople(2);
+    if (($recentPeople[0]['id'] ?? '') !== 'genealogy:bob' || ($recentPeople[1]['id'] ?? '') !== 'genealogy:alice') {
+        fwrite(STDERR, "Recently updated people were not ordered by modification time.\n");
+        exit(1);
+    }
+    $recentFamilies = $helper->recentFamilies(2);
+    if (($recentFamilies[0]['id'] ?? '') !== 'genealogy:families:example') {
+        fwrite(STDERR, "Recently updated Family Group Sheets were not ordered by modification time.\n");
+        exit(1);
+    }
+    requireContains($helper->recentListHtml($recentPeople, 'Recently updated people'), 'Updated');
+
+    $recentRenderer = new class { public $info = []; public $doc = ''; };
+    $recentDirectorySyntax = new \syntax_plugin_awgenealogy_directory();
+    $recentDirectorySyntax->render(
+        'xhtml',
+        $recentRenderer,
+        $recentDirectorySyntax->handle('{{people>recent}}', 0, 0, null)
+    );
+    requireContains($recentRenderer->doc, 'Alice Example');
+    requireContains($recentRenderer->doc, 'Bob Example');
+    if (!array_key_exists('cache', $recentRenderer->info) || $recentRenderer->info['cache'] !== false) {
+        fwrite(STDERR, "The recent people view is still cacheable.\n");
+        exit(1);
+    }
+    $recentRenderer = new class { public $info = []; public $doc = ''; };
+    $recentFamilySyntax = new \syntax_plugin_awgenealogy_familygroup();
+    $recentFamilySyntax->render(
+        'xhtml',
+        $recentRenderer,
+        $recentFamilySyntax->handle('{{families>recent}}', 0, 0, null)
+    );
+    requireContains($recentRenderer->doc, 'Example family');
+
     $parent = $helper->familyConnectionsHtml('genealogy:alice');
     requireContains($parent, 'Example family');
+    requireContains($parent, 'Create a Family Group Sheet with this person');
+    requireContains($parent, 'person=genealogy%3Aalice');
     requireContains($parent, 'Parent or partner');
     requireContains($parent, 'Bob Example');
     requireContains($parent, 'First Child');
@@ -90,6 +143,9 @@ namespace {
     requireContains($familyForm, 'name="parent_roles[father]" value="father"');
     requireContains($familyForm, 'name="children[0][relationship]"');
     requireContains($familyForm, 'name="father[born_source]"');
+    requireContains($familyForm, 'name="father[update_profile]" value="1"');
+    requireContains($familyForm, 'Dates, places, and source citations (optional)');
+    requireContains($familyForm, 'Sources and research notes (optional)');
     requireContains($familyForm, 'name="union_source"');
     if (strpos($familyForm, 'How to show this person in ancestor charts') !== false ||
         strpos($familyForm, '<select name="parent_roles[') !== false) {
@@ -97,8 +153,22 @@ namespace {
         exit(1);
     }
 
+    $GLOBALS['archivewikiTestPages']['genealogy:families:withnotes'] =
+        "<family>\ntitle: Notes retained\nsources: Parish register\nnotes: Confirm spelling\n</family>";
+    $familyWithNotesForm = $helper->familyFormHtml('genealogy:families:withnotes');
+    requireContains($familyWithNotesForm, '<details class="awg-family-notes" open="open">');
+    requireContains($familyWithNotesForm, 'Parish register');
+
     $newFamilyForm = $helper->familyFormHtml('genealogy:families:start', true);
     requireContains($newFamilyForm, 'name="parent_roles[father]" value="none"');
+    $prefilledFamilyForm = $helper->familyFormHtml('genealogy:families:start', true, 'genealogy:alice');
+    requireContains($prefilledFamilyForm, 'Starting with Alice Example.');
+    requireContains($prefilledFamilyForm, 'name="father[id]" value="genealogy:alice"');
+    $invalidPrefillForm = $helper->familyFormHtml('genealogy:families:start', true, 'genealogy:missing');
+    if (strpos($invalidPrefillForm, 'Starting with') !== false) {
+        fwrite(STDERR, "An unavailable person was used to prefill a Family Group Sheet.\n");
+        exit(1);
+    }
     requireContains($newFamilyForm, 'name="parent_roles[mother]" value="none"');
     $newPerson = $helper->newPersonText('genealogy:new_person', 'New Person', []);
     if (strpos($newPerson, 'pedigree') !== false || strpos($newPerson, 'Ancestor chart') !== false) {
@@ -146,8 +216,21 @@ namespace {
     class TestInput
     {
         public $post;
-        public function __construct(array $data) { $this->post = new TestPost($data); }
+        public $get;
+        public function __construct(array $data, array $query = [])
+        {
+            $this->post = new TestPost($data);
+            $this->get = new TestPost($query);
+        }
     }
+    $GLOBALS['INPUT'] = new TestInput([], ['person' => 'genealogy:alice']);
+    $ID = 'genealogy:families:start';
+    $familyPageRenderer = new class { public $info = []; public $doc = ''; };
+    $newFamilySyntax = new \syntax_plugin_awgenealogy_familygroup();
+    $newFamilySyntax->render('xhtml', $familyPageRenderer, ['new' => true]);
+    requireContains($familyPageRenderer->doc, 'Starting with Alice Example.');
+    unset($GLOBALS['INPUT']);
+
     $action = new \action_plugin_awgenealogy();
     $saveForm = new \ReflectionMethod($action, 'saveForm');
     $GLOBALS['INPUT'] = new TestInput([
@@ -265,7 +348,10 @@ namespace {
             'born_source' => 'County register, page 12', 'birthplace_source' => 'Parish book, entry 8',
         ],
         'parent_roles' => ['father' => 'mother'],
-        'children' => [['id' => 'genealogy:mapped', 'name' => 'Role-mapped Child', 'relationship' => 'biological']],
+        'children' => [[
+            'id' => 'genealogy:mapped', 'name' => 'Role-mapped Child',
+            'relationship' => 'biological', 'update_profile' => '1',
+        ]],
     ]);
     ob_start();
     $saveFamily->invoke($action, $helper, '', true);
@@ -298,6 +384,73 @@ namespace {
         exit(1);
     }
 
+    $GLOBALS['archivewikiTestPages']['genealogy:alice'] = $helper->setFields(rawWiki('genealogy:alice'), [
+        'born' => '1800',
+        'born_source' => 'County register, page 12',
+    ]);
+    $aliceBeforeLink = rawWiki('genealogy:alice');
+    $GLOBALS['INPUT'] = new TestInput([
+        'title' => 'Linkonly',
+        'father' => ['id' => 'genealogy:alice', 'name' => 'Alice Example', 'born' => '1801'],
+        'parent_roles' => ['father' => 'none'],
+    ]);
+    ob_start();
+    $saveFamily->invoke($action, $helper, '', true);
+    $linkOnlyResponse = json_decode(ob_get_clean(), true);
+    if (empty($linkOnlyResponse['ok']) || rawWiki('genealogy:alice') !== $aliceBeforeLink) {
+        fwrite(STDERR, "Linking an existing person changed their profile without opt-in.\n");
+        exit(1);
+    }
+
+    $childBeforeLink = rawWiki('genealogy:child');
+    $GLOBALS['INPUT'] = new TestInput([
+        'title' => 'Linkchild',
+        'father' => ['id' => 'genealogy:alice', 'name' => 'Alice Example'],
+        'parent_roles' => ['father' => 'father'],
+        'children' => [[
+            'id' => 'genealogy:child', 'name' => 'First Child', 'relationship' => 'biological',
+        ]],
+    ]);
+    ob_start();
+    $saveFamily->invoke($action, $helper, '', true);
+    $linkChildResponse = json_decode(ob_get_clean(), true);
+    if (empty($linkChildResponse['ok']) || rawWiki('genealogy:child') !== $childBeforeLink) {
+        fwrite(STDERR, "Linking an existing child changed their profile or parent links without opt-in.\n");
+        exit(1);
+    }
+
+    $GLOBALS['INPUT'] = new TestInput([
+        'title' => 'Updateprofile',
+        'father' => [
+            'id' => 'genealogy:alice', 'name' => 'Alice Example',
+            'born' => '1801', 'born_source' => 'Updated source', 'update_profile' => '1',
+        ],
+        'parent_roles' => ['father' => 'none'],
+    ]);
+    ob_start();
+    $saveFamily->invoke($action, $helper, '', true);
+    $profileUpdateResponse = json_decode(ob_get_clean(), true);
+    $aliceAfterOptIn = $helper->findBlock(rawWiki('genealogy:alice'))['fields'];
+    if (empty($profileUpdateResponse['ok']) || ($aliceAfterOptIn['born'] ?? '') !== '1801' ||
+        ($aliceAfterOptIn['born_source'] ?? '') !== 'Updated source') {
+        fwrite(STDERR, "The explicit profile update option did not update the linked person.\n");
+        exit(1);
+    }
+
+    $aliceBeforeDuplicate = rawWiki('genealogy:alice');
+    $GLOBALS['INPUT'] = new TestInput([
+        'title' => 'Duplicateentry',
+        'father' => ['name' => 'alice'],
+        'parent_roles' => ['father' => 'none'],
+    ]);
+    ob_start();
+    $saveFamily->invoke($action, $helper, '', true);
+    $duplicateNameResponse = json_decode(ob_get_clean(), true);
+    if (!empty($duplicateNameResponse['ok']) || rawWiki('genealogy:alice') !== $aliceBeforeDuplicate) {
+        fwrite(STDERR, "An unselected existing person was silently updated or duplicated.\n");
+        exit(1);
+    }
+
     $GLOBALS['archivewikiTestAcl']['genealogy:bob'] = 0;
     $private = $helper->familyConnectionsHtml('genealogy:alice');
     requireContains($private, 'Private');
@@ -311,7 +464,7 @@ namespace {
     $personRenderer = new class { public $info = []; public $doc = ''; };
     $personSyntax->render('xhtml', $personRenderer, $helper->findBlock(rawWiki('genealogy:alice'))['fields']);
     requireContains($personRenderer->doc, '<dt>Father</dt><dd>Private</dd>');
-    requireContains($personRenderer->doc, 'County register, page 12');
+    requireContains($personRenderer->doc, 'Updated source');
     if (strpos($personRenderer->doc, 'Bob Example') !== false) {
         fwrite(STDERR, "A private parent name was exposed on the person page.\n");
         exit(1);
@@ -320,11 +473,17 @@ namespace {
     unset(
         $GLOBALS['archivewikiTestPages']['genealogy:families:example'],
         $GLOBALS['archivewikiTestPages']['genealogy:families:Adoptive'],
-        $GLOBALS['archivewikiTestPages']['genealogy:families:Rolemapped']
+        $GLOBALS['archivewikiTestPages']['genealogy:families:Rolemapped'],
+        $GLOBALS['archivewikiTestPages']['genealogy:families:Linkonly'],
+        $GLOBALS['archivewikiTestPages']['genealogy:families:Linkchild'],
+        $GLOBALS['archivewikiTestPages']['genealogy:families:Updateprofile'],
+        $GLOBALS['archivewikiTestPages']['genealogy:families:withnotes']
     );
     $empty = $helper->familyConnectionsHtml('genealogy:alice');
-    requireContains($empty, 'No Family Group Sheets are linked to this person yet.');
+    requireContains($empty, 'No Family Group Sheets are linked yet.');
     requireContains($empty, 'Create a Family Group Sheet');
 
+    foreach (glob($GLOBALS['archivewikiTestWikiRoot'] . '/*') as $path) unlink($path);
+    rmdir($GLOBALS['archivewikiTestWikiRoot']);
     echo "Genealogy workflow checks passed.\n";
 }

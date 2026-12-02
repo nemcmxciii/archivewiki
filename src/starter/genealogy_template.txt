@@ -12,16 +12,18 @@ mother:
 living: yes
 </person>
 
-===== Family and relationships =====
-
-Use Family Group Sheets to record this person's parents or partners, children, relationship types, and sources. Add other family notes here.
-
 ===== Life story =====
+
+Add a short account of this person's life. You can fill this in a little at a time.
 
 ===== Timeline =====
 
+Add dated events that help tell this person's story.
+
 ===== Sources =====
 
-Add one source per entry. Include the record or publication, date, archive or URL, and any page or certificate number.
+Record where each important fact came from. Include the record or publication, date, archive or URL, and page or certificate number when available.
 
 ===== Research notes =====
+
+Keep unanswered questions, clues, and next steps here.

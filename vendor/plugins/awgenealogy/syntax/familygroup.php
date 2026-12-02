@@ -14,12 +14,14 @@ class syntax_plugin_awgenealogy_familygroup extends SyntaxPlugin
         $this->Lexer->addSpecialPattern('\{\{familygroup>new\}\}', $mode, 'plugin_awgenealogy_familygroup');
         $this->Lexer->addSpecialPattern('\{\{familygroup>\}\}', $mode, 'plugin_awgenealogy_familygroup');
         $this->Lexer->addSpecialPattern('\{\{families>\}\}', $mode, 'plugin_awgenealogy_familygroup');
+        $this->Lexer->addSpecialPattern('\{\{families>recent\}\}', $mode, 'plugin_awgenealogy_familygroup');
         $this->Lexer->addSpecialPattern('<family>.*?</family>', $mode, 'plugin_awgenealogy_familygroup');
     }
 
     public function handle($match, $state, $pos, $handler)
     {
         if (strpos($match, '<family>') === 0) return ['suppress' => true];
+        if ($match === '{{families>recent}}') return ['recent' => true];
         if ($match === '{{families>}}') return ['directory' => true];
         return ['new' => $match === '{{familygroup>new}}'];
     }
@@ -31,7 +33,13 @@ class syntax_plugin_awgenealogy_familygroup extends SyntaxPlugin
         global $ID;
         /** @var helper_plugin_awgenealogy $h */
         $h = plugin_load('helper', 'awgenealogy');
+        if (!empty($data['recent'])) {
+            $renderer->info['cache'] = false;
+            $renderer->doc .= $h->recentListHtml($h->recentFamilies(), 'Recently updated Family Group Sheets');
+            return true;
+        }
         if (!empty($data['directory'])) {
+            $renderer->info['cache'] = false;
             $families = $h->allFamilies();
             if (!$families) {
                 $renderer->doc .= $h->genealogyNavHtml('families') .
@@ -85,7 +93,9 @@ class syntax_plugin_awgenealogy_familygroup extends SyntaxPlugin
             $renderer->doc .= '<p class="awg-family-empty">This page does not contain a Family Group Sheet yet.</p>';
             return true;
         }
-        $renderer->doc .= $h->familyFormHtml($ID, $isNew);
+        global $INPUT;
+        $prefillPerson = $isNew && isset($INPUT->get) ? $INPUT->get->str('person') : '';
+        $renderer->doc .= $h->familyFormHtml($ID, $isNew, $prefillPerson);
         return true;
     }
 }
