@@ -54,9 +54,31 @@ const FAVICON_ICO: &[u8] = include_bytes!("../assets/branding/favicon.ico");
 const TOUCH_ICON_PNG: &[u8] = include_bytes!("../assets/branding/apple-touch-icon.png");
 // logo.png is wide (disc + "ArchiveWiki" wordmark, 2x for Retina). DokuWiki would draw it at native size, so
 // this rule shows it 64px high, and keeps the wiki title text only for screen readers (the wordmark replaces it).
-const BRANDING_VERSION: u32 = 8;
+const BRANDING_VERSION: u32 = 9;
 const LOGO_DARK_PNG: &[u8] = include_bytes!("../assets/branding/logo_dark.png");
 const THEME_CSS: &str = include_str!("theme.css");
+const LEGACY_THEME_CSS_V3: &str = r#"/* ArchiveWiki theme v3: system font, and dark mode that follows macOS (or View > Appearance) */
+body, #dokuwiki__site, input, button, select, textarea {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+
+@media screen and (prefers-color-scheme: dark) {
+  html:not([data-aw-theme="light"]) { background: #fff; filter: invert(.92) hue-rotate(180deg); }
+  html:not([data-aw-theme="light"]) img,
+  html:not([data-aw-theme="light"]) video,
+  html:not([data-aw-theme="light"]) canvas,
+  html:not([data-aw-theme="light"]) iframe { filter: invert(1) hue-rotate(180deg); }
+  html:not([data-aw-theme="light"]) #dokuwiki__header .logo img { content: url("/lib/exe/fetch.php?media=wiki:logo_dark.png"); }
+}
+@media screen {
+  html[data-aw-theme="dark"] { background: #fff; filter: invert(.92) hue-rotate(180deg); }
+  html[data-aw-theme="dark"] img,
+  html[data-aw-theme="dark"] video,
+  html[data-aw-theme="dark"] canvas,
+  html[data-aw-theme="dark"] iframe { filter: invert(1) hue-rotate(180deg); }
+  html[data-aw-theme="dark"] #dokuwiki__header .logo img { content: url("/lib/exe/fetch.php?media=wiki:logo_dark.png"); }
+}
+"#;
 const BRANDING_CSS: &str = "\n/* ArchiveWiki branding v2: the logo image includes the wordmark */\n#dokuwiki__header .logo img { height: 64px; width: auto; }\n#dokuwiki__header .logo span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }\n";
 const APP_UI_SCRIPT: &str = r##"
 (function () {
@@ -429,6 +451,13 @@ const BROKEN_JOURNAL_BUTTON_CARDS_CSS: &str = r#"
 .wrap_aw-journal-actions .wrap_aw-journal-action a:focus-visible { outline: 3px solid #82b8e5; outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .wrap_aw-journal-actions .wrap_aw-journal-action { transition: none; } }
 "#;
+
+fn update_theme_css(existing: &str) -> String {
+    let updated = existing
+        .replace(LEGACY_THEME_CSS_V3, "")
+        .replace(THEME_CSS, "");
+    format!("{updated}\n{THEME_CSS}")
+}
 
 // Starter structure, installed on first run; new pages are added and untouched built-in pages may be refreshed.
 const STARTER_VERSION: u32 = 29;
@@ -3543,9 +3572,6 @@ fn install_branding(wiki: &Path) {
     if have < 2 {
         text.push_str(BRANDING_CSS);
     }
-    if have < 3 {
-        text.push_str(THEME_CSS);
-    }
     if have < 4 {
         text.push_str(JOURNAL_BUTTONS_CSS);
     }
@@ -3554,6 +3580,9 @@ fn install_branding(wiki: &Path) {
     }
     if have < 8 {
         text.push_str(HOME_ACTION_CARDS_CSS);
+    }
+    if have < BRANDING_VERSION {
+        text = update_theme_css(&text);
     }
     let _ = fs::write(&css, text);
     let _ = fs::write(&marker, BRANDING_VERSION.to_string());
@@ -6060,6 +6089,20 @@ mod tests {
         rename_wiki_profile, startup_action, unique_path, validate_wiki_name, wiki_profiles,
         wiki_url_with_session_token, STARTUP_HTML,
     };
+
+    #[test]
+    fn theme_upgrade_replaces_app_css_and_preserves_user_styles() {
+        let existing = format!(
+            "/* User CSS before the app theme */\n{0}\n/* User CSS after the app theme */",
+            super::LEGACY_THEME_CSS_V3
+        );
+        let updated = super::update_theme_css(&existing);
+        assert!(updated.contains("/* User CSS before the app theme */"));
+        assert!(updated.contains("/* User CSS after the app theme */"));
+        assert!(!updated.contains(super::LEGACY_THEME_CSS_V3));
+        assert_eq!(updated.matches(super::THEME_CSS).count(), 1);
+        assert_eq!(super::update_theme_css(&updated).matches(super::THEME_CSS).count(), 1);
+    }
 
     #[test]
     fn genealogy_plugin_upgrade_snapshot_rejects_edits_and_extra_files() {

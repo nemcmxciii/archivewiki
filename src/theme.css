@@ -1,22 +1,442 @@
+/* ArchiveWiki DOS-inspired graphical theme. Keep these values centralized. */
+:root {
+  --aw-dos-black: #000000;
+  --aw-dos-blue: #0000aa;
+  --aw-dos-dark-blue: #000080;
+  --aw-dos-cyan: #00aaaa;
+  --aw-dos-bright-cyan: #00ffff;
+  --aw-dos-gray: #aaaaaa;
+  --aw-dos-dark-gray: #555555;
+  --aw-dos-light-gray: #c0c0c0;
+  --aw-dos-white: #ffffff;
+  --aw-dos-green: #00aa00;
+  --aw-dos-bright-green: #00ff00;
+  --aw-dos-yellow: #aaaa00;
+  --aw-dos-bright-yellow: #ffff00;
+  --aw-dos-red: #aa0000;
+  --aw-dos-bright-red: #ff5555;
+  --aw-dos-font: "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --aw-dos-focus: var(--aw-dos-cyan);
+}
 
-/* ArchiveWiki theme v3: system font, and dark mode that follows macOS (or View > Appearance) */
-body, #dokuwiki__site, input, button, select, textarea {
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
+@media screen {
+  html {
+    min-height: 100%;
+    background: var(--aw-dos-blue);
+  }
+
+  body {
+    min-height: 100vh;
+    margin: 0;
+    background: var(--aw-dos-blue);
+    color: var(--aw-dos-black);
+    font-family: var(--aw-dos-font);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  #dokuwiki__site {
+    box-sizing: border-box;
+    min-height: 100vh;
+    max-width: 96rem;
+    margin: 0 auto;
+    padding: .65rem;
+    border-right: 3px solid var(--aw-dos-dark-blue);
+    border-left: 3px solid var(--aw-dos-dark-blue);
+    background: var(--aw-dos-light-gray);
+  }
+
+  #dokuwiki__site > .site {
+    padding: .2rem;
+  }
+
+  #dokuwiki__header {
+    box-sizing: border-box;
+    min-height: 3.25rem;
+    margin: 0 0 .6rem;
+    padding: .45rem .7rem;
+    border: 2px solid var(--aw-dos-gray);
+    background: var(--aw-dos-dark-blue);
+    color: var(--aw-dos-white);
+  }
+
+  #dokuwiki__header .headings,
+  #dokuwiki__header .tools {
+    margin-bottom: .35rem;
+  }
+
+  #dokuwiki__header .logo img {
+    height: 40px;
+    width: auto;
+  }
+
+  #dokuwiki__header a,
+  #dokuwiki__header .logo a {
+    color: var(--aw-dos-bright-cyan);
+    text-decoration: none;
+  }
+
+  #dokuwiki__header a:hover,
+  #dokuwiki__header a:focus-visible {
+    color: var(--aw-dos-white);
+    text-decoration: underline;
+  }
+
+  #dokuwiki__header form.search input {
+    width: min(20em, 100%);
+    min-height: 2rem;
+    padding: .25rem .4rem;
+    border: 2px inset var(--aw-dos-gray);
+    border-radius: 0;
+    background: var(--aw-dos-white);
+    color: var(--aw-dos-black);
+  }
+
+  #dokuwiki__header form.search button {
+    min-height: 1.9rem;
+    border: 2px outset var(--aw-dos-light-gray);
+    border-radius: 0;
+    background-color: var(--aw-dos-light-gray);
+  }
+
+  #dokuwiki__sitetools ul,
+  #dokuwiki__usertools ul {
+    margin-top: .2rem;
+  }
+
+  #dokuwiki__site .wrapper {
+    border: 2px solid var(--aw-dos-dark-gray);
+    background: var(--aw-dos-gray);
+  }
+
+  #dokuwiki__aside {
+    color: var(--aw-dos-black);
+  }
+
+  #dokuwiki__aside > .pad {
+    margin: 0;
+    padding: .45rem;
+  }
+
+  #dokuwiki__aside h3.toggle {
+    margin: 0;
+    padding: .3rem .45rem;
+    border: 2px outset var(--aw-dos-light-gray);
+    background: var(--aw-dos-blue);
+    color: var(--aw-dos-white);
+    font-size: 1rem;
+  }
+
+  #dokuwiki__aside div.content {
+    padding: .35rem;
+    border: 2px inset var(--aw-dos-light-gray);
+    background: var(--aw-dos-light-gray);
+  }
+
+  #dokuwiki__aside ul {
+    margin: .2rem 0;
+    padding-left: 1.15rem;
+  }
+
+  #dokuwiki__aside li {
+    margin: .08rem 0;
+  }
+
+  #dokuwiki__aside a {
+    display: inline-block;
+    padding: .12rem .25rem;
+    border-left: 3px solid transparent;
+    color: var(--aw-dos-dark-blue);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  #dokuwiki__aside a:hover,
+  #dokuwiki__aside a:focus-visible {
+    border-left-color: var(--aw-dos-cyan);
+    background: var(--aw-dos-dark-blue);
+    color: var(--aw-dos-white);
+    text-decoration: underline;
+  }
+
+  #dokuwiki__aside .curid > a,
+  #dokuwiki__aside .curid a {
+    border-left-color: var(--aw-dos-blue);
+    background: var(--aw-dos-cyan);
+    color: var(--aw-dos-black);
+    font-weight: 700;
+  }
+
+  #dokuwiki__content {
+    color: var(--aw-dos-black);
+  }
+
+  #dokuwiki__content > .pad {
+    margin-top: .45rem;
+    margin-right: .45rem;
+    margin-bottom: .45rem;
+    padding: .65rem;
+    border: 2px solid var(--aw-dos-dark-gray);
+    background: var(--aw-dos-white);
+  }
+
+  #dokuwiki__content .pageId {
+    margin: 0 0 .55rem;
+    padding: .2rem .4rem;
+    border: 1px solid var(--aw-dos-gray);
+    background: var(--aw-dos-light-gray);
+    color: var(--aw-dos-dark-gray);
+    font-size: .82rem;
+  }
+
+  #dokuwiki__content .page {
+    color: var(--aw-dos-black);
+    font-family: var(--aw-dos-font);
+    overflow-wrap: anywhere;
+  }
+
+  #dokuwiki__content .page h1 {
+    margin-top: .3rem;
+    padding: .45rem .6rem;
+    border: 2px outset var(--aw-dos-gray);
+    background: var(--aw-dos-dark-blue);
+    color: var(--aw-dos-white);
+    font-size: 1.35rem;
+    line-height: 1.3;
+  }
+
+  #dokuwiki__content .page h2 {
+    margin-top: 1.3rem;
+    padding-bottom: .2rem;
+    border-bottom: 2px solid var(--aw-dos-blue);
+    color: var(--aw-dos-dark-blue);
+    font-size: 1.15rem;
+  }
+
+  #dokuwiki__content .page h3,
+  #dokuwiki__content .page h4,
+  #dokuwiki__content .page h5 {
+    color: var(--aw-dos-blue);
+  }
+
+  #dokuwiki__content .page a {
+    color: var(--aw-dos-dark-blue);
+    text-decoration-thickness: 1px;
+    text-underline-offset: .12em;
+  }
+
+  #dokuwiki__content .page a:hover,
+  #dokuwiki__content .page a:focus-visible {
+    background: var(--aw-dos-bright-cyan);
+    color: var(--aw-dos-black);
+  }
+
+  #dokuwiki__content .page div.table {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  #dokuwiki__content .page table {
+    max-width: 100%;
+    border-collapse: collapse;
+  }
+
+  #dokuwiki__content .page table th,
+  #dokuwiki__content .page table td {
+    border: 1px solid var(--aw-dos-dark-gray);
+  }
+
+  #dokuwiki__content .page table th {
+    background: var(--aw-dos-light-gray);
+    color: var(--aw-dos-black);
+  }
+
+  #dokuwiki__content .page table tr:hover td {
+    background: var(--aw-dos-light-gray);
+  }
+
+  #dokuwiki__pagetools {
+    border: 2px outset var(--aw-dos-light-gray);
+    background: var(--aw-dos-gray);
+  }
+
+  #dokuwiki__pagetools a {
+    color: var(--aw-dos-dark-blue);
+  }
+
+  #dokuwiki__pagetools a:hover,
+  #dokuwiki__pagetools a:focus-visible {
+    background: var(--aw-dos-dark-blue);
+    color: var(--aw-dos-white);
+  }
+
+  #dokuwiki__site input:not([type="checkbox"]):not([type="radio"]):not([type="image"]),
+  #dokuwiki__site textarea,
+  #dokuwiki__site select {
+    max-width: 100%;
+    border: 2px inset var(--aw-dos-gray);
+    border-radius: 0;
+    box-shadow: none;
+    background-color: var(--aw-dos-white);
+    color: var(--aw-dos-black);
+    font-family: var(--aw-dos-font);
+  }
+
+  #dokuwiki__site input:not([type="checkbox"]):not([type="radio"]):not([type="image"]),
+  #dokuwiki__site select {
+    min-height: 2rem;
+  }
+
+  #dokuwiki__site textarea {
+    line-height: 1.4;
+  }
+
+  #dokuwiki__site input[type="submit"],
+  #dokuwiki__site input[type="button"],
+  #dokuwiki__site input[type="reset"],
+  #dokuwiki__site input.button,
+  #dokuwiki__site a.button,
+  #dokuwiki__site button,
+  #dokuwiki__site .qq-upload-button {
+    min-height: 2rem;
+    padding: .2rem .55rem;
+    border: 2px outset var(--aw-dos-light-gray);
+    border-radius: 0;
+    box-shadow: none;
+    background: var(--aw-dos-light-gray);
+    color: var(--aw-dos-black);
+    font-family: var(--aw-dos-font);
+    text-decoration: none;
+  }
+
+  #dokuwiki__site input[type="submit"]:hover,
+  #dokuwiki__site input[type="button"]:hover,
+  #dokuwiki__site input[type="reset"]:hover,
+  #dokuwiki__site input.button:hover,
+  #dokuwiki__site a.button:hover,
+  #dokuwiki__site button:hover,
+  #dokuwiki__site .qq-upload-button:hover {
+    border-style: inset;
+    background: var(--aw-dos-cyan);
+    color: var(--aw-dos-black);
+  }
+
+  #dokuwiki__site :focus-visible {
+    outline: 2px solid var(--aw-dos-focus);
+    outline-offset: 2px;
+  }
+
+  #dokuwiki__site input[type="checkbox"],
+  #dokuwiki__site input[type="radio"] {
+    accent-color: var(--aw-dos-blue);
+  }
+
+  #dokuwiki__site input[disabled],
+  #dokuwiki__site button[disabled],
+  #dokuwiki__site select[disabled],
+  #dokuwiki__site textarea[disabled] {
+    cursor: not-allowed;
+  }
+
+  #dokuwiki__footer {
+    margin-top: .6rem;
+    padding: .2rem .6rem;
+    border: 2px inset var(--aw-dos-light-gray);
+    background: var(--aw-dos-gray);
+    color: var(--aw-dos-black);
+    font-size: .82rem;
+  }
+
+  #dokuwiki__footer a {
+    color: var(--aw-dos-dark-blue);
+  }
+
+  #dokuwiki__content .msg,
+  #dokuwiki__content .error,
+  #dokuwiki__content .success,
+  #dokuwiki__content .info,
+  #dokuwiki__content .notify {
+    border-radius: 0;
+  }
+
+  @media (max-width: 52rem) {
+    #dokuwiki__site {
+      padding: .35rem;
+    }
+
+    #dokuwiki__header {
+      padding: .4rem;
+    }
+
+    #dokuwiki__content > .pad {
+      margin-right: .2rem;
+      padding: .45rem;
+    }
+  }
+
+  @media (max-width: 36rem) {
+    body {
+      font-size: 13px;
+    }
+
+    #dokuwiki__site > .site {
+      padding: 0;
+    }
+
+    #dokuwiki__header .headings,
+    #dokuwiki__header .tools {
+      width: 100%;
+      float: none;
+      text-align: left;
+    }
+
+    #dokuwiki__header .logo img {
+      height: 32px;
+    }
+
+    #dokuwiki__content > .pad {
+      margin: .25rem 0;
+      padding: .35rem;
+    }
+
+    #dokuwiki__content .page h1 {
+      font-size: 1.15rem;
+    }
+  }
 }
 
 @media screen and (prefers-color-scheme: dark) {
-  html:not([data-aw-theme="light"]) { background: #fff; filter: invert(.92) hue-rotate(180deg); }
+  html:not([data-aw-theme="light"]) {
+    background: #fff;
+    filter: invert(.92) hue-rotate(180deg);
+  }
+
   html:not([data-aw-theme="light"]) img,
   html:not([data-aw-theme="light"]) video,
   html:not([data-aw-theme="light"]) canvas,
-  html:not([data-aw-theme="light"]) iframe { filter: invert(1) hue-rotate(180deg); }
-  html:not([data-aw-theme="light"]) #dokuwiki__header .logo img { content: url("/lib/exe/fetch.php?media=wiki:logo_dark.png"); }
+  html:not([data-aw-theme="light"]) iframe {
+    filter: invert(1) hue-rotate(180deg);
+  }
+
+  html:not([data-aw-theme="light"]) #dokuwiki__header .logo img {
+    content: url("/lib/exe/fetch.php?media=wiki:logo_dark.png");
+  }
 }
+
 @media screen {
-  html[data-aw-theme="dark"] { background: #fff; filter: invert(.92) hue-rotate(180deg); }
+  html[data-aw-theme="dark"] {
+    background: #fff;
+    filter: invert(.92) hue-rotate(180deg);
+  }
+
   html[data-aw-theme="dark"] img,
   html[data-aw-theme="dark"] video,
   html[data-aw-theme="dark"] canvas,
-  html[data-aw-theme="dark"] iframe { filter: invert(1) hue-rotate(180deg); }
-  html[data-aw-theme="dark"] #dokuwiki__header .logo img { content: url("/lib/exe/fetch.php?media=wiki:logo_dark.png"); }
+  html[data-aw-theme="dark"] iframe {
+    filter: invert(1) hue-rotate(180deg);
+  }
+
+  html[data-aw-theme="dark"] #dokuwiki__header .logo img {
+    content: url("/lib/exe/fetch.php?media=wiki:logo_dark.png");
+  }
 }

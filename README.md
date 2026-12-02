@@ -203,11 +203,12 @@ window, even while the app lock is on.
 - Opening a note navigates the window, so any unsaved edit on the current page is left to DokuWiki's draft autosave.
 
 ## Theme and dark mode
-- **Light theme:** ArchiveWiki's slate-blue palette is applied through DokuWiki's own template settings (`conf/tpl/dokuwiki/style.ini`, written once
-  if you don't have one; edit it, or use Admin → Template Style Settings), with the macOS system font.
+- **DOS graphical theme:** ArchiveWiki styles DokuWiki through its existing `conf/userstyle.css` injection. The blue workspace,
+  gray panels, square controls, compact monospace UI, and white document area do not change DokuWiki's page, search, editing,
+  navigation, or plugin behavior. The stylesheet uses a centralized DOS-inspired palette and requires no network resources.
 - **Dark mode:** follows macOS by default. **View → Appearance** lets you force *Light* or *Dark*. It's done in CSS (the page is
   colour-inverted, images are left alone, and the header uses `logo_dark.png`), so it covers every page and plugin, but a few
-  colours can look slightly different from a hand-tuned dark theme. Printing always uses the light theme.
+  colours can look slightly different from a hand-tuned dark theme. Printing keeps DokuWiki's normal print styling.
 - If you replace the header logo with your own, delete the `html ... #dokuwiki__header .logo img { content: url(...) }` lines in
   `conf/userstyle.css` so the dark-mode swap doesn't put ArchiveWiki's logo back.
 
