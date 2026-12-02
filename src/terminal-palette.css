@@ -1,0 +1,29 @@
+:root {
+  color-scheme: dark;
+  --aw-terminal-font: Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --aw-terminal-background: #101b13;
+  --aw-terminal-surface: #17281b;
+  --aw-terminal-field: #0d1810;
+  --aw-terminal-text: #b2edac;
+  --aw-terminal-muted: #85ba81;
+  --aw-terminal-line: #58955c;
+  --aw-terminal-accent: #b2edac;
+  --aw-terminal-selection-text: #101b13;
+  --aw-terminal-focus: #cef7c8;
+  --aw-terminal-link: #c9f7bd;
+  --aw-terminal-error: #f1c08e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-aw-theme="light"]) {
+    --aw-terminal-background: #080f0a;
+    --aw-terminal-surface: #101b13;
+    --aw-terminal-field: #080f0a;
+  }
+}
+
+:root[data-aw-theme="dark"] {
+  --aw-terminal-background: #080f0a;
+  --aw-terminal-surface: #101b13;
+  --aw-terminal-field: #080f0a;
+}

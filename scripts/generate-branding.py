@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the DOS-style ArchiveWiki logo and icon assets using only the Python standard library."""
+"""Generate the green text-mode ArchiveWiki branding using only the Python standard library."""
 
 import struct
 import zlib
@@ -8,13 +8,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BRANDING = ROOT / "assets" / "branding"
-NAVY = (0, 0, 128, 255)
-DOS_BLUE = (0, 0, 170, 255)
-CYAN = (0, 170, 170, 255)
-BRIGHT_CYAN = (0, 255, 255, 255)
-GRAY = (192, 192, 192, 255)
-DARK_GRAY = (85, 85, 85, 255)
-WHITE = (255, 255, 255, 255)
+TERMINAL_BACKGROUND = (16, 27, 19, 255)
+TERMINAL_SURFACE = (25, 42, 30, 255)
+TERMINAL_DIVIDER = (88, 149, 92, 255)
+PHOSPHOR_MUTED = (133, 186, 129, 255)
+PHOSPHOR = (178, 237, 172, 255)
+PHOSPHOR_BRIGHT = (205, 246, 199, 255)
 TRANSPARENT = (0, 0, 0, 0)
 
 FONT = {
@@ -66,8 +65,8 @@ class Image:
 
 def draw_mark(image, x, y, cell):
     size = 16 * cell
-    image.rect(x, y, size, size, GRAY)
-    image.rect(x + cell, y + cell, size - 2 * cell, size - 2 * cell, NAVY)
+    image.rect(x, y, size, size, TERMINAL_DIVIDER)
+    image.rect(x + cell, y + cell, size - 2 * cell, size - 2 * cell, TERMINAL_BACKGROUND)
 
     def cells(points, color):
         for col, row in points:
@@ -80,7 +79,7 @@ def draw_mark(image, x, y, cell):
         compass.extend(((col, 7), (col, 8), (15 - col, 7), (15 - col, 8)))
     for row in (12, 13, 14):
         compass.extend(((7, row), (8, row)))
-    cells(compass, BRIGHT_CYAN)
+    cells(compass, PHOSPHOR_MUTED)
 
     outline = []
     outline.extend((col, 5) for col in range(4, 8))
@@ -89,16 +88,16 @@ def draw_mark(image, x, y, cell):
         outline.extend(((3, row), (7, row), (8, row), (12, row)))
     outline.extend((col, 10) for col in range(4, 8))
     outline.extend((col, 10) for col in range(8, 12))
-    cells(outline, WHITE)
+    cells(outline, PHOSPHOR)
 
     for row in range(6, 10):
         for col in (4, 5, 6, 9, 10, 11):
-            image.rect(x + col * cell, y + row * cell, cell, cell, GRAY)
+            image.rect(x + col * cell, y + row * cell, cell, cell, PHOSPHOR_MUTED)
     for row in (7, 8):
-        image.rect(x + 4 * cell, y + row * cell, 3 * cell, cell, NAVY)
-        image.rect(x + 9 * cell, y + row * cell, 3 * cell, cell, NAVY)
-    cells(((7, row) for row in range(5, 11)), BRIGHT_CYAN)
-    cells(((8, row) for row in range(5, 11)), BRIGHT_CYAN)
+        image.rect(x + 4 * cell, y + row * cell, 3 * cell, cell, TERMINAL_BACKGROUND)
+        image.rect(x + 9 * cell, y + row * cell, 3 * cell, cell, TERMINAL_BACKGROUND)
+    cells(((7, row) for row in range(5, 11)), PHOSPHOR_BRIGHT)
+    cells(((8, row) for row in range(5, 11)), PHOSPHOR_BRIGHT)
 
 
 def draw_wordmark(image, x, y, scale, color):
@@ -138,16 +137,16 @@ def ico_from_png(png, size):
 
 def main():
     BRANDING.mkdir(parents=True, exist_ok=True)
-    (BRANDING / "logo.png").write_bytes(make_logo(NAVY))
-    (BRANDING / "logo_dark.png").write_bytes(make_logo(BRIGHT_CYAN))
+    (BRANDING / "logo.png").write_bytes(make_logo(PHOSPHOR))
+    (BRANDING / "logo_dark.png").write_bytes(make_logo(PHOSPHOR_BRIGHT))
 
-    favicon = make_icon(48, NAVY, 0)
+    favicon = make_icon(48, TERMINAL_BACKGROUND, 0)
     (BRANDING / "favicon.ico").write_bytes(ico_from_png(favicon.png(), 48))
 
-    touch = make_icon(180, GRAY, 18)
+    touch = make_icon(180, TERMINAL_SURFACE, 18)
     (BRANDING / "apple-touch-icon.png").write_bytes(touch.png())
 
-    app_icon = make_icon(1024, DOS_BLUE, 112)
+    app_icon = make_icon(1024, TERMINAL_SURFACE, 112)
     (ROOT / "assets" / "icon.png").write_bytes(app_icon.png())
 
 

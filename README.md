@@ -46,8 +46,8 @@ curl https://sh.rustup.rs -sSf | sh                      # once, if Rust isn't i
 ./scripts/bundle.sh
 open "dist/ArchiveWiki.app"
 ```
-The repository includes a DOS-themed 1024×1024 app icon at `assets/icon.png`. Replace it with a custom 1024×1024 PNG
-before bundling to use a different app icon; rerunning the branding generator restores the DOS-themed version.
+The repository includes a green text-mode 1024×1024 app icon at `assets/icon.png`. Replace it with a custom 1024×1024 PNG
+before bundling to use a different app icon; rerunning the branding generator restores the built-in version.
 DokuWiki comes from `vendor/dokuwiki.tar` (release "Mort" 2026-07-14c, requires PHP 8.2+). To use a different release,
 update the pinned version and checksum, replace that tar (top folder `dokuwiki/`), and delete `resources/dokuwiki`.
 If the tar is absent, the script downloads the release pinned in `dependencies.lock`.
@@ -211,17 +211,17 @@ window, even while the app lock is on.
 - Opening a note navigates the window, so any unsaved edit on the current page is left to DokuWiki's draft autosave.
 
 ## Theme and dark mode
-- **DOS graphical theme:** ArchiveWiki styles DokuWiki through its existing `conf/userstyle.css` injection. The blue workspace,
-  gray panels, square controls, compact monospace UI, and white document area do not change DokuWiki's page, search, editing,
-  navigation, or plugin behavior. The stylesheet uses a centralized DOS-inspired palette and requires no network resources.
-- **Dark mode:** follows macOS by default. **View → Appearance** lets you force *Light* or *Dark*. It's done in CSS (the page is
-  colour-inverted, images are left alone, and the header uses `logo_dark.png`), so it covers every page and plugin, but a few
-  colours can look slightly different from a hand-tuned dark theme. Printing keeps DokuWiki's normal print styling.
-- If you replace the header logo with your own, delete the `html ... #dokuwiki__header .logo img { content: url(...) }` lines in
-  `conf/userstyle.css` so the dark-mode swap doesn't put ArchiveWiki's logo back.
+- **IBM PC DOS text mode:** The startup menu and wiki use green-on-dark text, thin rules, and a two-pane index. The wiki
+  keeps its navigation index beside the page on wider windows and uses DokuWiki's collapsible index on narrow windows.
+- Focus an index link and use the arrow keys to move, Home or End to jump, and Enter to open the selection. Tab still
+  moves between navigation, controls, and page content.
+- **View → Appearance** lets you choose Light, Dark, or Match macOS. Both palettes retain the green terminal look.
+  Dark uses a deeper background. Photos and other media keep their original colors, and printing uses DokuWiki's print styles.
+- ArchiveWiki ships its styles through DokuWiki's existing `conf/userstyle.css`. Upgrades replace the app's prior styles
+  and preserve custom CSS and artwork.
 
 ## Branding
-The DOS-style ArchiveWiki mark and bitmap wordmark replace DokuWiki's header logo; matching variants are used for dark
+The green phosphor ArchiveWiki mark and bitmap wordmark replace DokuWiki's header logo; matching variants are used for dark
 mode, the favicon, and the Apple touch icon. The files are installed under `data/media/wiki/` with a small rule in
 `conf/userstyle.css`. Upgrades replace only recognized previous ArchiveWiki artwork and leave custom logos untouched.
 The wordmark is part of the image, so the wiki title remains available to screen readers but is hidden visually; delete

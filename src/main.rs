@@ -57,17 +57,63 @@ const FAVICON_ICO: &[u8] = include_bytes!("../assets/branding/favicon.ico");
 const TOUCH_ICON_PNG: &[u8] = include_bytes!("../assets/branding/apple-touch-icon.png");
 // logo.png is a wide DOS-style mark and bitmap wordmark. DokuWiki draws it at 64px high, keeping its title
 // text only for screen readers.
-const BRANDING_VERSION: u32 = 21;
+const BRANDING_VERSION: u32 = 22;
 const LOGO_DARK_PNG: &[u8] = include_bytes!("../assets/branding/logo_dark.png");
 const PREVIOUS_LOGO_SHA256: &[&str] = &[
+    "ff4eb460c0590fb2173e31385e1c8097bda18b73e3bdd230336fea58c3ec80f2",
     "93371ae6904d2e39f0ad2fce4de8423357c76d9c5ca78fbdc43b8a38207c008c",
     // ArchiveWiki's earlier compass-and-book logo, still present in some existing wikis.
     "5730083132450efd4b9102aaa71301febe61027a7c6c9ea468d9ce31780e7679",
 ];
-const PREVIOUS_DARK_LOGO_SHA256: &[&str] = &["5c6dc1667df88962e86902d0f794a685b94f3d44a0d3117d80a7e20b8b8e809e"];
-const PREVIOUS_FAVICON_SHA256: &[&str] = &["28b753903631319e446f505e53fda59bc4a4a609f46133fb55943465a2a67acd"];
-const PREVIOUS_TOUCH_ICON_SHA256: &[&str] = &["21c8586cbd8b658481730b91ccb4b6ce9e4680f4b2bfd15abaa0997f1adf6eb6"];
-const THEME_CSS: &str = include_str!("theme.css");
+const PREVIOUS_DARK_LOGO_SHA256: &[&str] = &[
+    "26ac9cf53e000f64d83e198c23247345a914777f5d49265cc4fb9aed273c533d",
+    "5c6dc1667df88962e86902d0f794a685b94f3d44a0d3117d80a7e20b8b8e809e",
+];
+const PREVIOUS_FAVICON_SHA256: &[&str] = &[
+    "f884732993774d6efde4ebcab8c8abd5421324de97dffb98d1d860a345fcfd9f",
+    "28b753903631319e446f505e53fda59bc4a4a609f46133fb55943465a2a67acd",
+];
+const PREVIOUS_TOUCH_ICON_SHA256: &[&str] = &[
+    "2791f63a6357a211c8be8415aa6d0e0a3c7ce34a334b8b2a8e37fe0d41a38ed8",
+    "21c8586cbd8b658481730b91ccb4b6ce9e4680f4b2bfd15abaa0997f1adf6eb6",
+];
+const TERMINAL_PALETTE_CSS: &str = include_str!("terminal-palette.css");
+const THEME_CSS: &str = concat!(include_str!("terminal-palette.css"), include_str!("theme.css"));
+const LEGACY_GRAPHICAL_THEME_CSS: &str = include_str!("theme-legacy.css");
+const SETUP_CSS: &str = r#"
+@media screen {
+  html, body {
+    background: var(--aw-terminal-background);
+    color: var(--aw-terminal-text);
+    font-family: var(--aw-terminal-font);
+  }
+  body { overflow-wrap: anywhere; }
+  input, select, textarea, button {
+    max-width: 100%;
+    border: 1px solid var(--aw-terminal-line);
+    border-radius: 0;
+    color: var(--aw-terminal-text);
+    background: var(--aw-terminal-field);
+    font: inherit;
+    accent-color: var(--aw-terminal-accent);
+  }
+  input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
+    outline: 2px solid var(--aw-terminal-focus);
+    outline-offset: 2px;
+  }
+  fieldset { min-width: 0; border: 1px solid var(--aw-terminal-line); }
+  a, code { color: var(--aw-terminal-link); }
+  .error, .err { color: var(--aw-terminal-error) !important; }
+}
+@media screen and (max-width: 48rem) {
+  body > div[style*="float"], body > h1 {
+    box-sizing: border-box;
+    float: none !important;
+    width: 100% !important;
+  }
+  body > div[style*="float"] a { max-width: 100%; }
+}
+"#;
 const LEGACY_THEME_CSS_V3: &str = r#"/* ArchiveWiki theme v3: system font, and dark mode that follows macOS (or View > Appearance) */
 body, #dokuwiki__site, input, button, select, textarea {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -91,6 +137,7 @@ body, #dokuwiki__site, input, button, select, textarea {
 }
 "#;
 const BRANDING_CSS: &str = "\n/* ArchiveWiki branding v2: the logo image includes the wordmark */\n#dokuwiki__header .logo img { height: 64px; width: auto; }\n#dokuwiki__header .logo span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }\n";
+const TERMINAL_BRANDING_CSS: &str = "\n/* ArchiveWiki branding v2: the logo image includes the wordmark */\n#dokuwiki__header .logo span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }\n";
 const APP_UI_SCRIPT: &str = r##"
 (function () {
   function installToolbar() {
@@ -101,12 +148,6 @@ const APP_UI_SCRIPT: &str = r##"
     host.setAttribute("role", "group");
     host.setAttribute("aria-label", "ArchiveWiki navigation");
     host.style.cssText = "position:sticky;top:0;z-index:2147483647;display:block;width:100%;";
-    function syncColorScheme() {
-      var theme = document.documentElement.getAttribute("data-aw-theme");
-      host.style.colorScheme = theme === "light" || theme === "dark" ? theme : "light dark";
-    }
-    syncColorScheme();
-
     var shadow = host.attachShadow({ mode: "open" });
     shadow.innerHTML = `
       <style>
@@ -114,32 +155,37 @@ const APP_UI_SCRIPT: &str = r##"
         .toolbar {
           box-sizing: border-box;
           display: flex;
+          flex-wrap: wrap;
           align-items: center;
-          gap: 6px;
-          min-height: 48px;
-          padding: 6px 12px;
-          color: CanvasText;
-          background: Canvas;
-          border-bottom: 1px solid #8c959f;
-          font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          gap: 4px;
+          min-height: 44px;
+          padding: 4px 10px;
+          color: var(--aw-terminal-text, #b2edac);
+          background: var(--aw-terminal-background, #101b13);
+          border-bottom: 1px solid var(--aw-terminal-line, #58955c);
+          font: 13px var(--aw-terminal-font, monospace);
         }
         button {
           display: inline-flex;
           align-items: center;
-          gap: 7px;
+          gap: 5px;
           min-height: 34px;
-          padding: 5px 11px;
-          border: 1px solid #8c959f;
-          border-radius: 6px;
+          padding: 4px 8px;
+          border: 1px solid transparent;
+          border-radius: 0;
           color: inherit;
-          background: Canvas;
+          background: transparent;
           font: inherit;
           cursor: pointer;
         }
-        button:hover { background: rgba(127, 127, 127, .12); }
-        button:focus-visible { outline: 2px solid #0969da; outline-offset: 2px; }
-        svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+        button:hover {
+          background: var(--aw-terminal-accent, #b2edac);
+          color: var(--aw-terminal-selection-text, #101b13);
+        }
+        button:focus-visible { outline: 2px solid var(--aw-terminal-focus, #cef7c8); }
+        svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; }
         .spacer { flex: 1; }
+        @media print { :host { display: none !important; } }
       </style>
       <div class="toolbar">
         <button type="button" aria-label="Back" title="Back">
@@ -167,11 +213,9 @@ const APP_UI_SCRIPT: &str = r##"
     buttons[2].addEventListener("click", function () { location.reload(); });
     buttons[3].addEventListener("click", function () { location.href = "archivewiki://startup/menu"; });
     document.body.insertBefore(host, document.body.firstChild);
-
-    new MutationObserver(syncColorScheme).observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["data-aw-theme"]
-    });
+    new ResizeObserver(function () {
+      document.documentElement.style.setProperty("--aw-terminal-toolbar-height", host.offsetHeight + "px");
+    }).observe(host);
   }
 
   var recentPagesKey = "archivewiki.recent-pages";
@@ -646,10 +690,47 @@ const APP_UI_SCRIPT: &str = r##"
     } catch (_) {}
   }
 
+  function enableIndexKeys() {
+    var index = document.querySelector("#dokuwiki__aside");
+    if (!index) return;
+    var pageId = (window.JSINFO && window.JSINFO.id) || currentPageId();
+    var current = index.querySelector(".curid a");
+    if (!current && pageId) {
+      current = Array.from(index.querySelectorAll("a[data-wiki-id]")).find(function (link) {
+        return link.getAttribute("data-wiki-id") === pageId;
+      });
+    }
+    if (current) current.setAttribute("aria-current", "page");
+    index.addEventListener("keydown", function (event) {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      var links = Array.prototype.filter.call(index.querySelectorAll("a[href]"), function (link) {
+        return link.getClientRects().length !== 0;
+      });
+      var position = links.indexOf(event.target);
+      if (position < 0) return;
+      var target;
+      switch (event.key) {
+        case "ArrowUp": target = Math.max(position - 1, 0); break;
+        case "ArrowDown": target = Math.min(position + 1, links.length - 1); break;
+        case "Home": target = 0; break;
+        case "End": target = links.length - 1; break;
+        default: return;
+      }
+      event.preventDefault();
+      links[target].focus();
+    });
+  }
+
   function initializeAppUi() {
     if (document.body.classList.contains("aw-dos-startup")) return;
+    if (window.location.pathname.endsWith("/install.php")) {
+      var setupStyle = document.createElement("style");
+      setupStyle.textContent = __ARCHIVEWIKI_SETUP_CSS__;
+      document.head.appendChild(setupStyle);
+    }
     installToolbar();
     if (!window.location.pathname.endsWith("/doku.php")) return;
+    enableIndexKeys();
     applyPendingJournalPrompt();
     initializeRecentPages();
   }
@@ -670,170 +751,116 @@ const STARTUP_HTML: &str = r##"<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Welcome to ArchiveWiki</title>
 <style>
-  :root {
-    color-scheme: light;
-    font: 16px "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
-    --aw-dos-blue: #0000aa;
-    --aw-dos-dark-blue: #000080;
-    --aw-dos-cyan: #00aaaa;
-    --aw-dos-bright-cyan: #00ffff;
-    --aw-dos-gray: #aaaaaa;
-    --aw-dos-dark-gray: #555555;
-    --aw-dos-light-gray: #c0c0c0;
-    --aw-dos-white: #ffffff;
-    --aw-dos-black: #000000;
-    --aw-dos-desktop: var(--aw-dos-blue);
-    --aw-dos-window: var(--aw-dos-light-gray);
-    --aw-dos-title: var(--aw-dos-dark-blue);
-    --aw-dos-title-text: var(--aw-dos-white);
-    --aw-dos-text: var(--aw-dos-black);
-    --aw-dos-muted: #333333;
-    --aw-dos-action: var(--aw-dos-white);
-    --aw-dos-action-text: var(--aw-dos-black);
-    --aw-dos-primary: var(--aw-dos-dark-blue);
-    --aw-dos-primary-text: var(--aw-dos-white);
-    --aw-dos-key: var(--aw-dos-dark-blue);
-    --aw-dos-primary-key: var(--aw-dos-bright-cyan);
-  }
+  __TERMINAL_PALETTE__
   * { box-sizing: border-box; }
-  html, body { min-height: 100%; margin: 0; }
+  html, body { margin: 0; min-height: 100%; }
   body.aw-dos-startup {
     min-height: 100vh;
     display: grid;
     place-items: center;
-    padding: 24px;
-    background: var(--aw-dos-desktop);
-    color: var(--aw-dos-text);
+    padding: 1.25rem;
+    background: var(--aw-terminal-background);
+    color: var(--aw-terminal-text);
+    font: 15px/1.5 var(--aw-terminal-font);
   }
-  .aw-dos-window {
-    width: 36rem;
-    max-width: 100%;
-    border: 3px solid var(--aw-dos-dark-blue);
-    background: var(--aw-dos-window);
-    box-shadow: 8px 8px 0 #0008;
-  }
-  .aw-dos-titlebar {
+  .aw-dos-window { width: min(100%, 48rem); border: 1px solid var(--aw-terminal-line); }
+  .aw-dos-titlebar, .aw-dos-note {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
-    gap: 16px;
-    padding: 9px 14px;
-    background: var(--aw-dos-title);
-    color: var(--aw-dos-title-text);
-    font-weight: 700;
-    letter-spacing: .04em;
+    gap: .25rem 1.25rem;
+    padding: .55rem .9rem;
+    background: var(--aw-terminal-surface);
   }
-  .aw-dos-panel { padding: 22px; }
-  .aw-dos-eyebrow {
-    margin-bottom: 8px;
-    color: var(--aw-dos-muted);
-    font-size: .75rem;
-    font-weight: 700;
-    letter-spacing: .08em;
-  }
-  h1 {
-    margin: 0 0 8px;
-    padding-bottom: 10px;
-    border-bottom: 2px solid var(--aw-dos-dark-gray);
-    font-size: 1.45rem;
-  }
-  p { margin: 12px 0 18px; color: var(--aw-dos-muted); line-height: 1.5; }
-  nav { display: grid; gap: 8px; }
-  nav a {
-    display: grid;
-    grid-template-columns: 2.5rem 1fr;
-    align-items: center;
-    gap: 10px;
-    min-height: 64px;
-    padding: 9px 12px;
-    border: 2px outset var(--aw-dos-gray);
-    background: var(--aw-dos-action);
-    color: var(--aw-dos-action-text);
-    font-weight: 700;
+  .aw-dos-titlebar { border-bottom: 1px solid var(--aw-terminal-line); font-weight: bold; }
+  .aw-dos-note { border-top: 1px solid var(--aw-terminal-line); }
+  .aw-dos-panel { display: grid; grid-template-columns: minmax(14rem, 1fr) minmax(0, 1fr); }
+  .aw-dos-menu { padding: .8rem; }
+  .aw-dos-detail { border-left: 1px solid var(--aw-terminal-line); padding: 1rem; }
+  .aw-dos-heading { margin: 0 0 .5rem; font-size: 1rem; }
+  .aw-dos-detail p { margin: 0 0 .8rem; }
+  .aw-dos-help, .aw-dos-note { color: var(--aw-terminal-muted); }
+  .aw-dos-note a { color: var(--aw-terminal-link); }
+  .aw-dos-menu a {
+    display: block;
+    padding: .4rem .5rem;
+    overflow-wrap: anywhere;
+    color: inherit;
     text-decoration: none;
   }
-  .aw-dos-action-copy { display: grid; gap: 3px; }
-  .aw-dos-action-copy small { color: var(--aw-dos-muted); font-size: .78rem; font-weight: 400; line-height: 1.4; }
-  nav a:hover { background: var(--aw-dos-light-gray); }
-  nav a:focus-visible { outline: 3px solid var(--aw-dos-cyan); outline-offset: 2px; }
-  nav a.primary {
-    border-color: var(--aw-dos-dark-blue);
-    background: var(--aw-dos-primary);
-    color: var(--aw-dos-primary-text);
+  .aw-dos-menu a:hover { background: var(--aw-terminal-surface); }
+  .aw-dos-menu a[data-selected] {
+    background: var(--aw-terminal-accent);
+    color: var(--aw-terminal-selection-text);
   }
-  nav a.primary:hover { background: var(--aw-dos-blue); }
-  .aw-dos-key { color: var(--aw-dos-key); }
-  nav a.primary .aw-dos-key { color: var(--aw-dos-primary-key); }
-  nav a.primary .aw-dos-action-copy small { color: inherit; opacity: .88; }
-  .aw-dos-note {
-    display: block;
-    padding: 11px 22px;
-    border-top: 2px solid var(--aw-dos-gray);
-    background: var(--aw-dos-light-gray);
-    color: var(--aw-dos-muted);
-    font-size: .8rem;
-    line-height: 1.45;
+  .aw-dos-menu a:focus-visible, .aw-dos-note a:focus-visible {
+    outline: 2px solid var(--aw-terminal-focus);
+    outline-offset: 2px;
   }
-  .aw-dos-quit { display: inline-block; margin-top: 6px; color: var(--aw-dos-title); font-weight: 700; }
-  .aw-dos-quit:focus-visible { outline: 3px solid var(--aw-dos-cyan); outline-offset: 2px; }
-  @media (prefers-color-scheme: dark) {
-    html:not([data-aw-theme="light"]) {
-      color-scheme: dark;
-      --aw-dos-desktop: #555555;
-      --aw-dos-window: #444444;
-      --aw-dos-gray: #666666;
-      --aw-dos-light-gray: #333333;
-      --aw-dos-title: #dadaff;
-      --aw-dos-title-text: #000000;
-      --aw-dos-text: #ffffff;
-      --aw-dos-muted: #d0d0d0;
-      --aw-dos-action: #222222;
-      --aw-dos-action-text: #ffffff;
-      --aw-dos-primary: #dadaff;
-      --aw-dos-primary-text: #000000;
-      --aw-dos-key: var(--aw-dos-bright-cyan);
-      --aw-dos-primary-key: var(--aw-dos-dark-blue);
-    }
-  }
-  html[data-aw-theme="dark"] {
-    color-scheme: dark;
-    --aw-dos-desktop: #555555;
-    --aw-dos-window: #444444;
-    --aw-dos-gray: #666666;
-    --aw-dos-light-gray: #333333;
-    --aw-dos-title: #dadaff;
-    --aw-dos-title-text: #000000;
-    --aw-dos-text: #ffffff;
-    --aw-dos-muted: #d0d0d0;
-    --aw-dos-action: #222222;
-    --aw-dos-action-text: #ffffff;
-    --aw-dos-primary: #dadaff;
-    --aw-dos-primary-text: #000000;
-    --aw-dos-key: var(--aw-dos-bright-cyan);
-    --aw-dos-primary-key: var(--aw-dos-dark-blue);
-  }
-  @media (max-width: 540px) {
-    body.aw-dos-startup { padding: 12px; }
-    .aw-dos-panel { padding: 16px; }
-    .aw-dos-titlebar { font-size: .85rem; }
-    .aw-dos-note { padding: 10px 16px; }
+  @media (max-width: 35rem) {
+    body.aw-dos-startup { padding: .65rem; }
+    .aw-dos-panel { grid-template-columns: minmax(0, 1fr); }
+    .aw-dos-detail { border-left: 0; border-top: 1px solid var(--aw-terminal-line); }
+    .aw-dos-titlebar, .aw-dos-note { padding-inline: .65rem; }
   }
 </style>
 </head>
 <body class="aw-dos-startup">
 <main class="aw-dos-window">
   <div class="aw-dos-titlebar"><span>ARCHIVEWIKI</span><span>STARTUP MENU</span></div>
-  <section class="aw-dos-panel">
-  <div class="aw-dos-eyebrow">LOCAL ARCHIVE WORKSTATION</div>
-  <h1>Welcome to ArchiveWiki</h1>
-  <p>__STARTUP_INTRO__</p>
-  <nav aria-label="Wiki actions">
-    __STARTUP_ACTIONS__
-  </nav>
-  </section>
-  <small class="aw-dos-note">Wikis are stored on this Mac. Sign-in may be required after opening one. Imported backups are added as separate wikis. Hosted wikis are not supported.
-    <br><a class="aw-dos-quit" href="archivewiki://startup/quit">Quit ArchiveWiki</a>
-  </small>
+  <div class="aw-dos-panel">
+    <nav class="aw-dos-menu" aria-label="Wiki actions">
+      <h2 class="aw-dos-heading">WIKI ACTIONS</h2>
+      __STARTUP_ACTIONS__
+    </nav>
+    <section class="aw-dos-detail" aria-labelledby="aw-startup-welcome">
+      <h1 class="aw-dos-heading" id="aw-startup-welcome">Welcome to ArchiveWiki</h1>
+      <p>__STARTUP_INTRO__</p>
+      <p class="aw-dos-help" id="aw-startup-help"></p>
+    </section>
+  </div>
+  <footer class="aw-dos-note">
+    <span>↑↓ Move &nbsp; Enter Open</span>
+    <a class="aw-dos-quit" href="archivewiki://startup/quit">Quit ArchiveWiki</a>
+  </footer>
 </main>
+<script>
+(function () {
+  var menu = document.querySelector(".aw-dos-menu");
+  var links = Array.from(menu.querySelectorAll("a"));
+  var help = document.getElementById("aw-startup-help");
+  function select(link) {
+    menu.querySelectorAll("[data-selected]").forEach(function (selected) {
+      selected.removeAttribute("data-selected");
+    });
+    link.setAttribute("data-selected", "");
+    help.textContent = link.dataset.help;
+  }
+  var primary = menu.querySelector("[data-selected]");
+  if (primary) {
+    select(primary);
+    if (document.activeElement === document.body) primary.focus({ preventScroll: true });
+  }
+  menu.addEventListener("focusin", function (event) {
+    if (links.includes(event.target)) select(event.target);
+  });
+  menu.addEventListener("keydown", function (event) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    var position = links.indexOf(event.target);
+    if (position < 0) return;
+    var target;
+    switch (event.key) {
+      case "ArrowUp": target = Math.max(position - 1, 0); break;
+      case "ArrowDown": target = Math.min(position + 1, links.length - 1); break;
+      case "Home": target = 0; break;
+      case "End": target = links.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    links[target].focus();
+  });
+})();
+</script>
 </body>
 </html>"##;
 
@@ -853,13 +880,12 @@ fn append_startup_action(
     help: &str,
     primary: bool,
 ) {
-    let number = actions.len() + 1;
-    let class = if primary { "primary" } else { "" };
+    let selection = if primary { " data-selected autofocus" } else { "" };
     actions.push(format!(
-        "<a class=\"{class}\" href=\"archivewiki://startup/{}\"><span class=\"aw-dos-key\">{number:02}</span><span class=\"aw-dos-action-copy\"><strong>{}</strong><small>{}</small></span></a>",
+        "<a{selection} href=\"archivewiki://startup/{}\" data-help=\"{}\">{}</a>",
         escape_startup_html(action),
-        escape_startup_html(label),
         escape_startup_html(help),
+        escape_startup_html(label),
     ));
 }
 
@@ -950,8 +976,9 @@ fn startup_html(active: &WikiProfile, profiles: &[WikiProfile]) -> String {
     );
 
     STARTUP_HTML
+        .replace("__TERMINAL_PALETTE__", TERMINAL_PALETTE_CSS)
         .replace("__STARTUP_INTRO__", &escape_startup_html(intro))
-        .replace("__STARTUP_ACTIONS__", &actions.join("\n    "))
+        .replace("__STARTUP_ACTIONS__", &actions.join("\n      "))
 }
 
 const JOURNAL_BUTTONS_CSS: &str = r#"
@@ -999,7 +1026,7 @@ const BROKEN_JOURNAL_BUTTON_CARDS_CSS: &str = r#"
 "#;
 
 fn legacy_theme_css_v11() -> String {
-    THEME_CSS
+    LEGACY_GRAPHICAL_THEME_CSS
         .replacen(
             "  html {\n    min-height: 100%;",
             "@media screen {\n  html {\n    min-height: 100%;",
@@ -1019,19 +1046,30 @@ fn legacy_theme_css_v11() -> String {
 }
 
 fn legacy_theme_css_v12() -> String {
-    let mut legacy = THEME_CSS.to_owned();
+    let mut legacy = LEGACY_GRAPHICAL_THEME_CSS.to_owned();
     legacy.push_str("}\n");
     legacy
 }
 
 fn update_theme_css(existing: &str) -> String {
-    let updated = existing
+    let v11_theme = legacy_theme_css_v11();
+    let original_v11_theme = v11_theme.replace(
+        "box-sizing: border-box;\n    width: 20em;\n    max-width: 100%;",
+        "width: min(20em, 100%);",
+    );
+    let user_css = existing
         .replace(LEGACY_THEME_CSS_V3, "")
-        .replace("width: min(20em, 100%);", "box-sizing: border-box;\n    width: 20em;\n    max-width: 100%;")
-        .replace(&legacy_theme_css_v11(), "")
+        .replace(&original_v11_theme, "")
+        .replace(&v11_theme, "")
         .replace(&legacy_theme_css_v12(), "")
+        .replace(LEGACY_GRAPHICAL_THEME_CSS, "")
+        .replace(BRANDING_CSS, TERMINAL_BRANDING_CSS)
+        .replace(JOURNAL_BUTTONS_CSS, "")
+        .replace(JOURNAL_BUTTON_CARDS_CSS, "")
+        .replace(BROKEN_JOURNAL_BUTTON_CARDS_CSS, "")
+        .replace(HOME_ACTION_CARDS_CSS, "")
         .replace(THEME_CSS, "");
-    format!("{updated}\n{THEME_CSS}")
+    format!("{THEME_CSS}\n{}", user_css.trim_start_matches('\n'))
 }
 
 fn theme_cache_seed_content(existing: &str, version: u32) -> String {
@@ -4202,24 +4240,14 @@ fn install_branding(wiki: &Path) {
     let css = wiki.join("conf").join("userstyle.css");
     let _ = fs::create_dir_all(wiki.join("conf"));
     let mut text = fs::read_to_string(&css).unwrap_or_default();
-    text = text.replace(BROKEN_JOURNAL_BUTTON_CARDS_CSS, "");
     if have < 2 {
         text.push_str(BRANDING_CSS);
     }
-    if have < 4 {
-        text.push_str(JOURNAL_BUTTONS_CSS);
+    text = update_theme_css(&text);
+    if fs::write(&css, text).is_err() {
+        return;
     }
-    if have < 7 {
-        text.push_str(JOURNAL_BUTTON_CARDS_CSS);
-    }
-    if have < 8 {
-        text.push_str(HOME_ACTION_CARDS_CSS);
-    }
-    if have < BRANDING_VERSION {
-        text = update_theme_css(&text);
-        update_theme_cache_seed(wiki);
-    }
-    let _ = fs::write(&css, text);
+    update_theme_cache_seed(wiki);
     let _ = fs::write(&marker, BRANDING_VERSION.to_string());
 }
 
@@ -5966,7 +5994,9 @@ fn appearance_script(default_mode: &str) -> String {
 }
 
 fn app_ui_script(l: &Layout) -> String {
+    let setup_css = format!("{TERMINAL_PALETTE_CSS}\n{SETUP_CSS}");
     APP_UI_SCRIPT
+        .replace("__ARCHIVEWIKI_SETUP_CSS__", &serde_json::Value::String(setup_css).to_string())
         .replace("archivewiki.recent-pages", &recent_pages_storage_key(&l.profile_id))
         .replace("archivewiki.journal-prompts", &journal_prompts_storage_key(&l.profile_id))
         .replace("archivewiki.pending-journal-prompt", &pending_journal_prompt_storage_key(&l.profile_id))
@@ -7314,18 +7344,22 @@ mod tests {
             "width: min(20em, 100%);",
         );
         let existing = format!(
-            "/* User CSS before the app theme */\n{0}\n{1}\n{2}\n/* User CSS after the app theme */",
+            "/* User CSS before the app theme */\n{0}\n{1}\n{2}\n{3}\n{4}\n/* User CSS after the app theme */",
             legacy_v11,
             super::legacy_theme_css_v11(),
-            super::legacy_theme_css_v12()
+            super::legacy_theme_css_v12(),
+            super::LEGACY_GRAPHICAL_THEME_CSS,
+            super::HOME_ACTION_CARDS_CSS
         );
         let updated = super::update_theme_css(&existing);
         assert!(updated.contains("/* User CSS before the app theme */"));
         assert!(updated.contains("/* User CSS after the app theme */"));
         assert!(!updated.contains("width: min(20em, 100%);"));
         assert_eq!(updated.matches(super::THEME_CSS).count(), 1);
-        assert_eq!(super::update_theme_css(&updated).matches(super::THEME_CSS).count(), 1);
-        assert!(updated.contains("#dw__toc {\n    display: none !important;"));
+        assert!(!updated.contains("--aw-dos-blue"));
+        assert!(!updated.contains("ArchiveWiki home action cards"));
+        assert_eq!(super::update_theme_css(&updated), updated);
+        assert!(updated.contains("#dw__toc {\n  display: none !important;"));
     }
 
     #[test]
@@ -7334,14 +7368,14 @@ mod tests {
         let wiki = support.join("wiki");
         std::fs::create_dir_all(wiki.join("conf")).unwrap();
         std::fs::write(wiki.join("conf/userstyle.css"), "/* Keep this user style. */\n").unwrap();
-        std::fs::write(wiki.join(".archivewiki-branding"), "18").unwrap();
+        std::fs::write(wiki.join(".archivewiki-branding"), "21").unwrap();
 
         super::install_branding(&wiki);
 
         let css = std::fs::read_to_string(wiki.join("conf/userstyle.css")).unwrap();
         assert!(css.contains("/* Keep this user style. */"));
-        assert!(css.contains("#dw__toc {\n    display: none !important;"));
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-branding")).unwrap(), "21");
+        assert!(css.contains("#dw__toc {\n  display: none !important;"));
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-branding")).unwrap(), "22");
         let media = wiki.join("data/media/wiki");
         assert_eq!(std::fs::read(media.join("logo.png")).unwrap(), super::LOGO_PNG);
         assert_eq!(std::fs::read(media.join("logo_dark.png")).unwrap(), super::LOGO_DARK_PNG);
@@ -8055,8 +8089,10 @@ mod tests {
         };
         let first_launch = startup_html(&default, std::slice::from_ref(&default));
         assert!(first_launch.contains("class=\"aw-dos-window\""));
-        assert!(first_launch.contains("--aw-dos-blue: #0000aa"));
-        assert!(first_launch.contains("html[data-aw-theme=\"dark\"]"));
+        assert!(first_launch.contains("--aw-terminal-background: #101b13"));
+        assert!(first_launch.contains("data-selected autofocus"));
+        assert!(first_launch.contains("case \"ArrowDown\":"));
+        assert!(first_launch.contains(":root[data-aw-theme=\"dark\"]"));
         assert!(!first_launch.contains("__STARTUP_"));
         assert!(first_launch.contains("Create your first wiki"));
         assert!(first_launch.contains("href=\"archivewiki://startup/create\""));
