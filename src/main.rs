@@ -54,7 +54,7 @@ const FAVICON_ICO: &[u8] = include_bytes!("../assets/branding/favicon.ico");
 const TOUCH_ICON_PNG: &[u8] = include_bytes!("../assets/branding/apple-touch-icon.png");
 // logo.png is wide (disc + "ArchiveWiki" wordmark, 2x for Retina). DokuWiki would draw it at native size, so
 // this rule shows it 64px high, and keeps the wiki title text only for screen readers (the wordmark replaces it).
-const BRANDING_VERSION: u32 = 17;
+const BRANDING_VERSION: u32 = 18;
 const LOGO_DARK_PNG: &[u8] = include_bytes!("../assets/branding/logo_dark.png");
 const THEME_CSS: &str = include_str!("theme.css");
 const LEGACY_THEME_CSS_V3: &str = r#"/* ArchiveWiki theme v3: system font, and dark mode that follows macOS (or View > Appearance) */
@@ -406,7 +406,7 @@ const APP_UI_SCRIPT: &str = r##"
     heading.id = "archivewiki-journal-prompts-title";
     heading.textContent = "Journal prompts";
     var description = document.createElement("p");
-    description.textContent = "Choose a short prompt to start today's entry, or add one to your personal prompt list.";
+    description.textContent = "Choose a short prompt to open today's entry with the prompt at the top. Add your own prompts whenever you like.";
 
     var picker = document.createElement("div");
     picker.className = "aw-dos-prompt-picker";
@@ -432,10 +432,12 @@ const APP_UI_SCRIPT: &str = r##"
     status.setAttribute("role", "status");
     status.setAttribute("aria-live", "polite");
 
+    var addDetails = document.createElement("details");
+    addDetails.className = "aw-dos-prompt-add";
+    var addSummary = document.createElement("summary");
+    addSummary.textContent = "Add your own prompt";
     var addForm = document.createElement("form");
-    addForm.className = "aw-dos-prompt-add";
-    var addHeading = document.createElement("h3");
-    addHeading.textContent = "Add a prompt";
+    addForm.className = "aw-dos-prompt-add-form";
     var addCategoryLabel = document.createElement("label");
     addCategoryLabel.htmlFor = "archivewiki-journal-prompt-new-category";
     addCategoryLabel.textContent = "Category";
@@ -470,7 +472,6 @@ const APP_UI_SCRIPT: &str = r##"
     picker.appendChild(promptField);
     picker.appendChild(useButton);
     picker.appendChild(status);
-    addForm.appendChild(addHeading);
     addCategoryField.appendChild(addCategoryLabel);
     addCategoryField.appendChild(addCategory);
     addPromptField.appendChild(addPromptLabel);
@@ -481,7 +482,9 @@ const APP_UI_SCRIPT: &str = r##"
     section.appendChild(heading);
     section.appendChild(description);
     section.appendChild(picker);
-    section.appendChild(addForm);
+    addDetails.appendChild(addSummary);
+    addDetails.appendChild(addForm);
+    section.appendChild(addDetails);
     recentHeading.parentNode.insertBefore(section, recentHeading);
 
     function allPrompts() {
@@ -6883,14 +6886,14 @@ mod tests {
         let wiki = support.join("wiki");
         std::fs::create_dir_all(wiki.join("conf")).unwrap();
         std::fs::write(wiki.join("conf/userstyle.css"), "/* Keep this user style. */\n").unwrap();
-        std::fs::write(wiki.join(".archivewiki-branding"), "16").unwrap();
+        std::fs::write(wiki.join(".archivewiki-branding"), "17").unwrap();
 
         super::install_branding(&wiki);
 
         let css = std::fs::read_to_string(wiki.join("conf/userstyle.css")).unwrap();
         assert!(css.contains("/* Keep this user style. */"));
         assert!(css.contains("#dw__toc {\n    display: none !important;"));
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-branding")).unwrap(), "17");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-branding")).unwrap(), "18");
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -7121,6 +7124,10 @@ mod tests {
         assert!(APP_UI_SCRIPT.contains("Save prompt"));
         assert!(APP_UI_SCRIPT.contains("Prompt: "));
         assert!(APP_UI_SCRIPT.contains("getElementById(\"wiki__text\")"));
+        assert!(APP_UI_SCRIPT.contains("createElement(\"details\")"));
+        assert!(APP_UI_SCRIPT.contains("Add your own prompt"));
+        assert!(APP_UI_SCRIPT.contains("with the prompt at the top"));
+        assert!(super::THEME_CSS.contains("aw-dos-prompt-add-form"));
         assert!(APP_UI_SCRIPT.contains("No recent pages yet. Start with "));
         assert!(APP_UI_SCRIPT.contains("action_create_page"));
     }

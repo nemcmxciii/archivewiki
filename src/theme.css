@@ -455,7 +455,7 @@
 }
 
 #archivewiki-journal-prompts .aw-dos-prompt-picker,
-#archivewiki-journal-prompts .aw-dos-prompt-add {
+#archivewiki-journal-prompts .aw-dos-prompt-add-form {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -466,8 +466,7 @@
   flex: 1 1 12rem;
 }
 
-#archivewiki-journal-prompts label,
-#archivewiki-journal-prompts .aw-dos-prompt-add h3 {
+#archivewiki-journal-prompts label {
   display: block;
   margin: 0 0 .25rem;
   font-weight: 700;
@@ -525,11 +524,12 @@
   border-top: 1px solid var(--aw-dos-dark-gray);
 }
 
-#archivewiki-journal-prompts .aw-dos-prompt-add h3 {
-  flex-basis: 100%;
+#archivewiki-journal-prompts .aw-dos-prompt-add summary {
+  cursor: pointer;
+  font-weight: 700;
 }
 
-#archivewiki-journal-prompts .aw-dos-prompt-add textarea {
+#archivewiki-journal-prompts .aw-dos-prompt-add-form textarea {
   min-height: 4rem;
 }
 
