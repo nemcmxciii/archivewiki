@@ -12,10 +12,14 @@ use muda::{
     accelerator::{Accelerator, Code, Modifiers},
     CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
 };
+use objc2::{runtime::NSObjectProtocol, ClassType, MainThreadOnly};
+use objc2_app_kit::NSApplication;
+use objc2_web_kit::WKWebView;
 use std::{
+    ffi::CString,
     fs,
     net::{SocketAddr, TcpListener, TcpStream},
-    os::unix::{fs::PermissionsExt, process::CommandExt},
+    os::unix::{ffi::OsStrExt, fs::PermissionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::Mutex,
@@ -36,8 +40,7 @@ use global_hotkey::{
 use std::sync::Arc;
 
 static WIKI_IO_LOCK: Mutex<()> = Mutex::new(());
-use wry::WebViewBuilder;
-use wry::NewWindowResponse;
+use wry::{NewWindowResponse, WebView, WebViewBuilder, WebViewExtMacOS};
 
 /// True while the app is locked (window hidden, waiting for the user to authenticate).
 static LOCKED: AtomicBool = AtomicBool::new(false);
@@ -3743,7 +3746,7 @@ struct Layout {
     auth_helper: PathBuf, // locally prepared copy that actually runs
     updates: PathBuf,
     php_updates: PathBuf,
-    rollback: PathBuf,
+    update_candidate: PathBuf,
     support: PathBuf,
     profile_root: PathBuf,
     profile_id: String,
@@ -3760,6 +3763,7 @@ impl Layout {
         fs::create_dir_all(&support)?;
         let profile = active_wiki_profile(&support)?;
         let profile_root = profile.root.clone();
+        let update_candidate = profile.wiki.with_file_name("wiki-update-next");
         Ok(Self {
             php: support.join("runtime").join("php"),
             bundle_php: res.join("php"),
@@ -3775,7 +3779,7 @@ impl Layout {
             auth_helper: support.join("runtime").join("auth-helper"),
             updates: profile_root.join("updates"),
             php_updates: support.join("php-updates"),
-            rollback: profile_root.join("wiki-rollback"),
+            update_candidate,
             support,
             profile_root,
             profile_id: profile.id,
@@ -3789,7 +3793,7 @@ impl Layout {
         layout.wiki = profile.wiki.clone();
         layout.session_preload = (profile.id != DEFAULT_WIKI_ID).then(|| profile.root.join("session.php"));
         layout.updates = profile.root.join("updates");
-        layout.rollback = profile.root.join("wiki-rollback");
+        layout.update_candidate = profile.wiki.with_file_name("wiki-update-next");
         layout.profile_root = profile.root.clone();
         layout.profile_id = profile.id.clone();
         layout.profile_name = profile.name.clone();
@@ -4114,7 +4118,9 @@ fn sync_wiki(bundle: &Path, wiki: &Path) -> Result<()> {
     if fresh || is_newer(&bundled, &installed) {
         copy_tree(bundle, wiki, Path::new(""), &[])?;
         if !fresh {
-            apply_deleted_list(bundle, wiki);
+            if let Err(err) = apply_deleted_list(bundle, wiki) {
+                eprintln!("Could not remove obsolete bundled DokuWiki files: {err:#}");
+            }
         }
     }
     install_branding(wiki);
@@ -5096,6 +5102,12 @@ fn copy_tree(src: &Path, dst: &Path, rel: &Path, exclude_top: &[&str]) -> Result
         }
         let (s, d, r) = (entry.path(), dst.join(&name), rel.join(&name));
         let ft = entry.file_type()?;
+        if matches!(fs::symlink_metadata(&d), Ok(metadata) if metadata.is_symlink()) {
+            if r.starts_with("data") {
+                continue; // preserve an existing link to user content
+            }
+            bail!("Cannot overwrite the symbolic link at {}", d.display());
+        }
         if ft.is_dir() {
             copy_tree(&s, &d, &r, exclude_top)?;
         } else if ft.is_file() {
@@ -5110,23 +5122,41 @@ fn copy_tree(src: &Path, dst: &Path, rel: &Path, exclude_top: &[&str]) -> Result
 
 /// DokuWiki ships data/deleted.files: paths removed from the project in past releases.
 /// Remove them (as DokuWiki's own upgrade instructions say), never touching data/ or conf/.
-fn apply_deleted_list(release: &Path, wiki: &Path) {
-    let Ok(txt) = fs::read_to_string(release.join("data").join("deleted.files")) else { return };
+fn apply_deleted_list(release: &Path, wiki: &Path) -> Result<()> {
+    let txt = match fs::read_to_string(release.join("data").join("deleted.files")) {
+        Ok(txt) => txt,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(err.into()),
+    };
+    let root = wiki.canonicalize()?;
     for line in txt.lines() {
-        let p = line.trim();
-        if p.is_empty() || p.starts_with('#') || p.contains("..") || p.starts_with('/') {
+        let path = Path::new(line.trim());
+        if path.as_os_str().is_empty()
+            || line.trim_start().starts_with('#')
+            || path.components().any(|part| !matches!(part, std::path::Component::Normal(_)))
+            || path.starts_with("data")
+            || path.starts_with("conf")
+        {
             continue;
         }
-        if p.starts_with("data") || p.starts_with("conf") {
-            continue;
+        let target = root.join(path);
+        let expected_parent = target.parent().unwrap_or(&root);
+        let parent = match expected_parent.canonicalize() {
+            Ok(parent) => parent,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(err.into()),
+        };
+        if parent != expected_parent {
+            bail!("Cannot remove {} through a symbolic link", path.display());
         }
-        let t = wiki.join(p);
-        if t.is_dir() {
-            let _ = fs::remove_dir_all(&t);
-        } else if t.exists() {
-            let _ = fs::remove_file(&t);
+        match fs::symlink_metadata(&target) {
+            Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(&target)?,
+            Ok(_) => fs::remove_file(&target)?,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
         }
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------- updates
@@ -5274,9 +5304,14 @@ fn check_dokuwiki(l: &Layout, proxy: &EventLoopProxy<UserEvent>, manual: bool) -
         }
         Choice::Update => {}
     }
-    match prepare_update(l, &installed) {
+    match prepare_update(l, &rk) {
         Ok(staging) => {
-            let _ = proxy.send_event(UserEvent::ApplyUpdate { profile_id: l.profile_id.clone(), staging, version: remote });
+            let update_dir = staging.parent().map(Path::to_path_buf);
+            if proxy.send_event(UserEvent::ApplyUpdate { profile_id: l.profile_id.clone(), staging, version: rk }).is_err() {
+                if let Some(update_dir) = update_dir {
+                    discard_update_path(&update_dir);
+                }
+            }
             Outcome::Started
         }
         Err(e) => {
@@ -5433,11 +5468,11 @@ fn restore_php(l: &Layout) {
 
 fn healthy(port: u16, token: &str) -> bool {
     Command::new("/usr/bin/curl")
-        .args(["-fsS", "-o", "/dev/null", "-m", "15", "-H"])
+        .args(["-q", "-sS", "--noproxy", "*", "-o", "/dev/null", "-m", "15", "-w", "%{http_code}", "-H"])
         .arg(format!("Cookie: aw_session={token}"))
         .arg(format!("http://127.0.0.1:{port}/doku.php"))
-        .status()
-        .map(|s| s.success())
+        .output()
+        .map(|result| result.status.success() && result.stdout.first() == Some(&b'2'))
         .unwrap_or(false)
 }
 
@@ -5451,66 +5486,163 @@ fn start_checked(l: &Layout, port: u16) -> Result<Server> {
     Ok(s)
 }
 
-/// Download + unpack + verify + back up. Touches nothing in the live wiki except creating the backup zip.
-fn prepare_update(l: &Layout, installed: &str) -> Result<PathBuf> {
-    let _ = fs::remove_dir_all(&l.updates);
+/// Each download owns its staging directory, including while its event waits to be applied.
+fn prepare_update(l: &Layout, version: &str) -> Result<PathBuf> {
+    let download_dir = l.updates.join(random_token());
     fs::create_dir_all(&l.updates)?;
-    let tgz = l.updates.join("dokuwiki.tgz");
-    let version = curl_text(VERSION_URL)?;
-    let version = version_key(&version);
-    if !valid_version(&version) || !is_newer(&version, installed) {
-        bail!("The advertised DokuWiki release is not a newer valid version.");
+    fs::create_dir(&download_dir)?;
+    let archive = download_dir.join("dokuwiki.tgz");
+    let result = (|| {
+        let tag = format!("release-{version}");
+        let asset_name = format!("dokuwiki-{version}.tgz");
+        let digest = match std::env::var("ARCHIVEWIKI_DOKUWIKI_SHA256") {
+            Ok(expected) => expected,
+            Err(_) => release_asset_sha256("dokuwiki/dokuwiki", &tag, &asset_name)?,
+        };
+        let url = format!("https://github.com/dokuwiki/dokuwiki/releases/download/{tag}/{asset_name}");
+        curl_file(&url, &archive)?;
+        snapshot::verify_sha256(&archive, &digest)
+            .context("the downloaded DokuWiki package failed integrity verification")?;
+        let staging = download_dir.join("staging");
+        fs::create_dir_all(&staging)?;
+        let st = Command::new("/usr/bin/tar")
+            .arg("-xzf")
+            .arg(&archive)
+            .arg("-C")
+            .arg(&staging)
+            .arg("--strip-components=1")
+            .status()?;
+        if !st.success() || !staging.join("doku.php").exists() {
+            bail!("The download could not be unpacked or doesn't look like DokuWiki.");
+        }
+        let got = fs::read_to_string(staging.join("VERSION")).unwrap_or_default();
+        if version_key(&got) != version {
+            bail!(
+                "The archive reports DokuWiki {} but release metadata advertised {version}.",
+                version_key(&got)
+            );
+        }
+        fs::remove_file(&archive)?;
+        Ok(staging)
+    })();
+    if result.is_err() {
+        discard_update_path(&download_dir);
     }
-    let tag = format!("release-{version}");
-    let asset_name = format!("dokuwiki-{version}.tgz");
-    let digest = match std::env::var("ARCHIVEWIKI_DOKUWIKI_SHA256") {
-        Ok(expected) => expected,
-        Err(_) => release_asset_sha256("dokuwiki/dokuwiki", &tag, &asset_name)?,
-    };
-    let url = format!("https://github.com/dokuwiki/dokuwiki/releases/download/{tag}/{asset_name}");
-    curl_file(&url, &tgz)?;
-    snapshot::verify_sha256(&tgz, &digest)
-        .context("the downloaded DokuWiki package failed integrity verification")?;
-    let staging = l.updates.join("staging");
-    fs::create_dir_all(&staging)?;
-    let st = Command::new("/usr/bin/tar")
-        .arg("-xzf")
-        .arg(&tgz)
-        .arg("-C")
-        .arg(&staging)
-        .arg("--strip-components=1")
-        .status()?;
-    if !st.success() || !staging.join("doku.php").exists() {
-        bail!("The download could not be unpacked or doesn't look like DokuWiki.");
-    }
-    let got = fs::read_to_string(staging.join("VERSION")).unwrap_or_default();
-    if version_key(&got) != version {
-        bail!(
-            "The archive reports DokuWiki {} but release metadata advertised {version}.",
-            version_key(&got)
-        );
-    }
-    let _ = fs::remove_file(&tgz);
-    backup(l, &format!("pre-update-{}", version_key(installed)))?;
-    Ok(staging)
+    result
 }
 
-/// Runs on the main thread with PHP stopped. Snapshots program files first so a failure can be rolled back.
-fn apply_update(l: &Layout, staging: &Path) -> Result<()> {
-    let _ = fs::remove_dir_all(&l.rollback);
-    copy_tree(&l.wiki, &l.rollback, Path::new(""), &["data"])?;
-    let res: Result<()> = (|| {
-        copy_tree(staging, &l.wiki, Path::new(""), &[])?;
-        apply_deleted_list(staging, &l.wiki);
-        let _ = fs::remove_file(l.wiki.join("install.php"));
-        Ok(())
-    })();
-    if let Err(e) = res {
-        let _ = copy_tree(&l.rollback, &l.wiki, Path::new(""), &[]);
-        return Err(e);
+const PENDING_WIKI_UPDATE: &str = ".archivewiki-update-pending";
+
+fn discard_update_path(path: &Path) {
+    if let Err(err) = fs::remove_dir_all(path) {
+        if err.kind() != std::io::ErrorKind::NotFound {
+            eprintln!("Could not remove the update folder {}: {err}", path.display());
+        }
     }
-    let _ = fs::remove_dir_all(&l.updates);
+}
+
+/// macOS exchanges sibling directories atomically or leaves both in place.
+fn exchange_wiki_trees(wiki: &Path, candidate: &Path) -> Result<()> {
+    let wiki = CString::new(wiki.as_os_str().as_bytes())?;
+    let candidate = CString::new(candidate.as_os_str().as_bytes())?;
+    let result = unsafe {
+        libc::renameatx_np(
+            libc::AT_FDCWD,
+            wiki.as_ptr(),
+            libc::AT_FDCWD,
+            candidate.as_ptr(),
+            libc::RENAME_SWAP,
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error()).context("could not exchange the current and staged wiki");
+    }
     Ok(())
+}
+
+fn recover_wiki_update(wiki: &Path, candidate: &Path) -> Result<()> {
+    if wiki.join(PENDING_WIKI_UPDATE).try_exists()? {
+        exchange_wiki_trees(wiki, candidate).with_context(|| {
+            format!("Could not restore the previous wiki from {}", candidate.display())
+        })?;
+    }
+    Ok(())
+}
+
+fn stage_wiki_update(wiki: &Path, candidate: &Path, release: &Path) -> Result<()> {
+    match fs::remove_dir_all(candidate) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err).context("could not clear the previous update's staging folder"),
+    }
+    // Preserve the original tree's permissions, extended attributes, and untouched links.
+    let status = Command::new("/usr/bin/ditto").arg(wiki).arg(candidate).status()?;
+    if !status.success() {
+        bail!("Could not stage a copy of the current wiki (ditto exited with {status})");
+    }
+    copy_tree(release, candidate, Path::new(""), &[])?;
+    apply_deleted_list(release, candidate)?;
+    if !candidate.join("doku.php").is_file()
+        || installed_version(candidate) != installed_version(release)
+    {
+        bail!("The staged DokuWiki release is incomplete");
+    }
+    match fs::remove_file(candidate.join("install.php")) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err).context("could not remove the staged installer"),
+    }
+    Ok(())
+}
+
+fn activate_wiki_update<T>(wiki: &Path, candidate: &Path, verify: impl FnOnce() -> Result<T>) -> Result<T> {
+    // The marker travels with the candidate. Until verification commits the update, launch can swap back.
+    let marker = candidate.join(PENDING_WIKI_UPDATE);
+    fs::OpenOptions::new().write(true).create_new(true).open(marker)?.sync_all()?;
+    exchange_wiki_trees(wiki, candidate)?;
+    let result = verify().and_then(|running| {
+        fs::remove_file(wiki.join(PENDING_WIKI_UPDATE)).context("could not commit the verified update")?;
+        Ok(running)
+    });
+    if let Err(err) = &result {
+        if let Err(recovery) = recover_wiki_update(wiki, candidate) {
+            bail!("{err:#}\n\n{recovery:#}");
+        }
+    }
+    result
+}
+
+/// A recoverable update error leaves the old wiki running. An outer error means recovery or restart failed.
+fn apply_update(l: &Layout, release: &Path, version: &str, port: u16, server: &mut Server) -> Result<Result<()>> {
+    let _guard = WIKI_IO_LOCK.lock().map_err(|_| anyhow!("Wiki file operation lock is poisoned"))?;
+    let installed = installed_version(&l.wiki);
+    if !is_newer(version, &installed) {
+        return Ok(Err(anyhow!("DokuWiki {} is already installed.", version_key(&installed))));
+    }
+
+    server.stop();
+    let result = (|| {
+        backup_unlocked(l, &format!("pre-update-{}", version_key(&installed))).context("could not save the pre-update backup")?;
+        stage_wiki_update(&l.wiki, &l.update_candidate, release)?;
+        activate_wiki_update(&l.wiki, &l.update_candidate, || start_checked(l, port))
+    })();
+    match result {
+        Ok(checked) => {
+            *server = checked;
+            discard_update_path(&l.update_candidate);
+            Ok(Ok(()))
+        }
+        Err(err) => {
+            if l.wiki.join(PENDING_WIKI_UPDATE).try_exists()? {
+                return Err(err); // Recovery failed. Keep both trees and leave PHP stopped.
+            }
+            discard_update_path(&l.update_candidate);
+            *server = start_checked(l, port).map_err(|restart| {
+                anyhow!("{err:#}\n\nThe previous wiki was preserved, but could not be restarted: {restart:#}")
+            })?;
+            Ok(Err(err))
+        }
+    }
 }
 
 // ---------------------------------------------------------------- PHP server
@@ -5556,8 +5688,9 @@ impl Server {
             .process_group(0) // own group so workers die with the master
             .spawn()
             .context("failed to launch bundled PHP")?;
-        fs::write(&l.pidfile, child.id().to_string())?;
-        Ok(Self { child, pidfile: l.pidfile.clone() })
+        let server = Self { child, pidfile: l.pidfile.clone() };
+        fs::write(&server.pidfile, server.child.id().to_string())?;
+        Ok(server)
     }
 
     fn stop(&mut self) {
@@ -5869,6 +6002,20 @@ fn hotkey_enabled(l: &Layout) -> bool {
 
 fn stamp(fmt: &str) -> String {
     Command::new("date").arg(fmt).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
+}
+
+/// Wry's native pop-ups use a WKWebView as the window's direct content view.
+fn close_wiki_popups(webview: &WebView) {
+    let main_window = webview.ns_window();
+    let app = NSApplication::sharedApplication(main_window.mtm());
+    // Keep a snapshot because closing a pop-up removes it from the application's windows.
+    for window in app.windows().to_vec() {
+        if !std::ptr::eq(&*window, &*main_window)
+            && window.contentView().is_some_and(|view| view.isKindOfClass(WKWebView::class()))
+        {
+            window.close();
+        }
+    }
 }
 
 fn lock_enabled(l: &Layout) -> bool {
@@ -6511,6 +6658,8 @@ fn run() -> Result<()> {
     let startup_profiles = wiki_profiles(&layout.support)?;
     layout = layout.for_profile(&startup_profile);
     kill_stale(&layout.pidfile);
+    recover_wiki_update(&layout.wiki, &layout.update_candidate)?;
+    discard_update_path(&layout.update_candidate);
     sync_php(&layout.bundle_php, &layout.php)?;
     install_auth_helper(&layout);
     sync_wiki(&layout.bundle_wiki, &layout.wiki)?;
@@ -6593,6 +6742,9 @@ fn run() -> Result<()> {
             }
         })
         .with_new_window_req_handler(move |u: String, _features| {
+            if LOCKED.load(Ordering::SeqCst) {
+                return NewWindowResponse::Deny;
+            }
             if app_path(&popup_origin, &u).is_some() {
                 NewWindowResponse::Allow
             } else {
@@ -6696,30 +6848,31 @@ fn run() -> Result<()> {
                 Err(e) => alert(&format!("The wiki could not be created.\n\n{e}")),
             },
             Event::UserEvent(UserEvent::ApplyUpdate { profile_id, staging, version }) => {
-                if profile_id != layout.profile_id {
-                    alert("The wiki changed before this update could be applied. Check for updates again from the active wiki.");
-                    return;
+                let result = if profile_id == layout.profile_id {
+                    apply_update(&layout, &staging, &version, port, &mut server)
+                } else {
+                    Ok(Err(anyhow!("The active wiki changed. Check for updates again from the wiki you want to update.")))
+                };
+                if let Some(download_dir) = staging.parent() {
+                    discard_update_path(download_dir);
                 }
-                server.stop();
-                let res = apply_update(&layout, &staging);
-                match Server::start(&layout, port) {
-                    Ok(mut s) => {
-                        if let Err(e) = wait_ready(port, &mut s.child) {
-                            alert(&format!("{e:#}"));
-                        }
-                        server = s;
+                match result {
+                    Ok(Ok(())) => {
+                        let _ = webview.load_url(&start_url(&layout, &origin));
+                        thread::spawn(move || info(&format!(
+                            "Updated to DokuWiki {version}.\n\nA pre-update backup was saved in this wiki's backup folder."
+                        )));
                     }
-                    Err(e) => {
-                        alert(&format!("Could not restart the wiki server: {e:#}"));
+                    Ok(Err(err)) => {
+                        thread::spawn(move || alert(&format!(
+                            "The update did not complete. Your previous wiki is still available.\n\n{err:#}"
+                        )));
+                    }
+                    Err(err) => {
+                        alert(&format!("The DokuWiki update failed.\n\n{err:#}"));
                         *control_flow = ControlFlow::Exit;
-                        return;
                     }
                 }
-                let _ = webview.load_url(&start_url(&layout, &origin));
-                thread::spawn(move || match res {
-                    Ok(()) => info(&format!("Updated to DokuWiki {version}.\n\nA pre-update backup was saved in this wiki's backup folder.")),
-                    Err(e) => alert(&format!("The update failed and your previous version was restored.\n\n{e:#}")),
-                });
             }
             Event::UserEvent(UserEvent::ApplyPhp { staged, version }) => {
                 server.stop();
@@ -6836,6 +6989,7 @@ fn run() -> Result<()> {
             Event::UserEvent(UserEvent::LockNow) => {
                 if lock_enabled(&layout) && !LOCKED.swap(true, Ordering::SeqCst) {
                     window.set_visible(false);
+                    close_wiki_popups(&webview);
                     let (l, p) = (layout.clone(), update_proxy.clone());
                     thread::spawn(move || unlock_flow(&l, &p));
                 }
@@ -7088,6 +7242,70 @@ mod tests {
         release_asset_sha256_from_json, rename_wiki_profile, startup_action, startup_html, unique_path,
         validate_wiki_name, wiki_profiles, wiki_url_with_session_token, APP_UI_SCRIPT, WikiProfile,
     };
+
+    #[test]
+    fn unhealthy_dokuwiki_update_restores_the_original_tree() {
+        let root = std::env::temp_dir().join(format!("archivewiki-update-{}", super::random_token()));
+        let wiki = root.join("wiki");
+        let candidate = root.join("candidate");
+        let release = root.join("release");
+        std::fs::create_dir_all(wiki.join("conf")).unwrap();
+        std::fs::create_dir_all(wiki.join("data/pages")).unwrap();
+        std::fs::create_dir_all(release.join("data/pages")).unwrap();
+        std::fs::write(wiki.join("doku.php"), "old PHP").unwrap();
+        std::fs::write(wiki.join("conf/local.php"), "local settings").unwrap();
+        std::fs::write(wiki.join("data/pages/start.txt"), "edited page").unwrap();
+        std::fs::write(wiki.join("obsolete.php"), "old file").unwrap();
+        std::fs::write(release.join("VERSION"), "2026-07-14c").unwrap();
+        std::fs::write(release.join("doku.php"), "new PHP").unwrap();
+        std::fs::write(release.join("added.php"), "new file").unwrap();
+        std::fs::write(release.join("data/pages/start.txt"), "stock page").unwrap();
+        std::fs::write(release.join("data/deleted.files"), "obsolete.php\nconf/local.php\n").unwrap();
+
+        super::stage_wiki_update(&wiki, &candidate, &release).unwrap();
+        let result = super::activate_wiki_update::<()>(&wiki, &candidate, || {
+            assert_eq!(std::fs::read_to_string(wiki.join("doku.php")).unwrap(), "new PHP");
+            assert!(wiki.join("added.php").is_file());
+            assert!(!wiki.join("obsolete.php").exists());
+            assert_eq!(std::fs::read_to_string(wiki.join("data/pages/start.txt")).unwrap(), "edited page");
+            assert_eq!(std::fs::read_to_string(wiki.join("conf/local.php")).unwrap(), "local settings");
+            anyhow::bail!("the wiki rejected the health check")
+        });
+        assert!(result.unwrap_err().to_string().contains("health check"));
+        assert_eq!(std::fs::read_to_string(wiki.join("doku.php")).unwrap(), "old PHP");
+        assert!(wiki.join("obsolete.php").is_file());
+        assert!(!wiki.join("added.php").exists());
+        assert!(!wiki.join(super::PENDING_WIKI_UPDATE).exists());
+
+        super::stage_wiki_update(&wiki, &candidate, &release).unwrap();
+        super::activate_wiki_update(&wiki, &candidate, || Ok(())).unwrap();
+        super::recover_wiki_update(&wiki, &candidate).unwrap();
+        assert_eq!(std::fs::read_to_string(wiki.join("doku.php")).unwrap(), "new PHP");
+        assert!(!wiki.join(super::PENDING_WIKI_UPDATE).exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn interrupted_dokuwiki_update_recovers_only_after_the_exchange() {
+        let root = std::env::temp_dir().join(format!("archivewiki-update-{}", super::random_token()));
+        let wiki = root.join("wiki");
+        let candidate = root.join("candidate");
+        std::fs::create_dir_all(&wiki).unwrap();
+        std::fs::create_dir_all(&candidate).unwrap();
+        std::fs::write(wiki.join("VERSION"), "old").unwrap();
+        std::fs::write(candidate.join("VERSION"), "new").unwrap();
+        std::fs::write(candidate.join(super::PENDING_WIKI_UPDATE), "").unwrap();
+
+        super::recover_wiki_update(&wiki, &candidate).unwrap();
+        assert_eq!(std::fs::read_to_string(wiki.join("VERSION")).unwrap(), "old");
+        super::exchange_wiki_trees(&wiki, &candidate).unwrap();
+        assert_eq!(std::fs::read_to_string(wiki.join("VERSION")).unwrap(), "new");
+        super::recover_wiki_update(&wiki, &candidate).unwrap();
+        assert_eq!(std::fs::read_to_string(wiki.join("VERSION")).unwrap(), "old");
+        super::recover_wiki_update(&wiki, &candidate).unwrap();
+        assert_eq!(std::fs::read_to_string(wiki.join("VERSION")).unwrap(), "old");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn theme_upgrade_replaces_app_css_and_preserves_user_styles() {

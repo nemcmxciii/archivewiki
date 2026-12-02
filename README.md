@@ -232,9 +232,10 @@ the wiki branding assets are in `assets/branding/` and can be regenerated with `
 ## Updates
 - On launch (at most once per 24 h) ArchiveWiki checks DokuWiki's `stable` VERSION and the newest PHP patch release over HTTPS. Offline or failing checks are silent.
 - If a newer release exists you get a dialog: **Update / Later / Skip This Version**. Nothing happens without your click.
-- On Update: it downloads the official release, unpacks and verifies it, writes a pre-update zip to the active wiki's backup folder
-  (data + conf), stops PHP, applies the files (never overwriting existing `data/` files, removing files listed in DokuWiki's
-  `deleted.files`), restarts and reloads. If applying fails, the previous program files are restored automatically.
+- On Update, ArchiveWiki verifies the download, stops PHP, and saves a `pre-update-<version>-<time>.zip` with the wiki's data and
+  configuration. It stages the new release in a separate copy that retains existing `data/` files and removes obsolete program files.
+  The app reports success after DokuWiki responds over HTTP. If the restart check fails, ArchiveWiki restores the previous wiki.
+  If ArchiveWiki closes during that check, it restores the previous wiki the next time it opens that profile.
 - **PHP** works the same way (dialog → confirm), but stays within your installed minor line (e.g. 8.3.x → 8.3.y), so DokuWiki
   compatibility isn't put at risk. A running copy lives in `Application Support/ArchiveWiki/runtime/php`; the signed .app is never modified.
   The new build must run, report the expected version and include every extension the current build has. After swapping it in, ArchiveWiki

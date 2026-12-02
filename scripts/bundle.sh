@@ -2,6 +2,7 @@
 # Builds dist/ArchiveWiki.app (+ .dmg)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+MINIMUM_MACOS=12.0
 bash scripts/fetch-deps.sh
 cargo build --release --locked
 
@@ -14,7 +15,29 @@ cp -R resources/dokuwiki "$APP/Contents/Resources/dokuwiki"
 mkdir -p "$APP/Contents/Resources/plugins"
 cp -R vendor/plugins/. "$APP/Contents/Resources/plugins/"
 # Small helper for the app lock (Touch ID / password prompt via LocalAuthentication)
-swiftc -swift-version 5 -O -o "$APP/Contents/Resources/auth-helper" helper/auth.swift
+swiftc -target "arm64-apple-macosx${MINIMUM_MACOS}" -swift-version 5 -O \
+  -o "$APP/Contents/Resources/auth-helper" helper/auth.swift
+
+# Refuse to package any arm64 executable that needs a newer macOS than Info.plist advertises.
+for binary in "$APP/Contents/MacOS/archivewiki" "$APP/Contents/Resources/php" "$APP/Contents/Resources/auth-helper"; do
+  minimum="$(vtool -arch arm64 -show-build "$binary" | awk '
+    $1 == "cmd" { command = $2 }
+    $1 == "minos" || (command == "LC_VERSION_MIN_MACOSX" && $1 == "version") { print $2 }
+  ')"
+  if [[ ! "$minimum" =~ ^[0-9]+[.][0-9]+([.][0-9]+)?$ ]] || ! awk -v actual="$minimum" -v limit="$MINIMUM_MACOS" '
+    BEGIN {
+      split(actual, have, ".")
+      split(limit, supported, ".")
+      for (part = 1; part <= 3; part++) {
+        if (have[part] + 0 < supported[part] + 0) exit 0
+        if (have[part] + 0 > supported[part] + 0) exit 1
+      }
+    }
+  '; then
+    echo "ERROR: ${binary##*/} declares minimum macOS ${minimum:-unknown}; this app supports macOS $MINIMUM_MACOS." >&2
+    exit 1
+  fi
+done
 
 ICON_KEY=""
 if [ -f assets/icon.png ]; then   # optional: 1024x1024 PNG
@@ -39,7 +62,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleVersion</key><string>1</string>
-  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>LSMinimumSystemVersion</key><string>$MINIMUM_MACOS</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   $ICON_KEY
