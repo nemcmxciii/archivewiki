@@ -374,37 +374,166 @@ const STARTUP_HTML: &str = r##"<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Welcome to ArchiveWiki</title>
 <style>
-  :root { color-scheme: light dark; font: 16px -apple-system, BlinkMacSystemFont, sans-serif; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f4f6f8; color: #17212b; }
-  main { width: min(520px, calc(100% - 40px)); padding: 36px; box-sizing: border-box; border-radius: 16px; background: #fff; box-shadow: 0 12px 40px #17212b20; }
-  h1 { margin: 0 0 8px; font-size: 28px; }
-  p { color: #526170; line-height: 1.5; margin: 0 0 24px; }
-  nav { display: grid; gap: 12px; }
-  a { display: block; padding: 14px 16px; border: 1px solid #cbd4dd; border-radius: 10px; color: inherit; text-decoration: none; font-weight: 600; }
-  a:hover, a:focus-visible { border-color: #0969da; outline: 2px solid #0969da40; }
-  a.primary { color: white; background: #0969da; border-color: #0969da; }
-  small { display: block; margin-top: 20px; color: #667583; line-height: 1.4; }
+  :root {
+    color-scheme: light;
+    font: 16px "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+    --aw-dos-blue: #0000aa;
+    --aw-dos-dark-blue: #000080;
+    --aw-dos-cyan: #00aaaa;
+    --aw-dos-bright-cyan: #00ffff;
+    --aw-dos-gray: #aaaaaa;
+    --aw-dos-dark-gray: #555555;
+    --aw-dos-light-gray: #c0c0c0;
+    --aw-dos-white: #ffffff;
+    --aw-dos-black: #000000;
+    --aw-dos-desktop: var(--aw-dos-blue);
+    --aw-dos-window: var(--aw-dos-light-gray);
+    --aw-dos-title: var(--aw-dos-dark-blue);
+    --aw-dos-title-text: var(--aw-dos-white);
+    --aw-dos-text: var(--aw-dos-black);
+    --aw-dos-muted: #333333;
+    --aw-dos-action: var(--aw-dos-white);
+    --aw-dos-action-text: var(--aw-dos-black);
+    --aw-dos-primary: var(--aw-dos-dark-blue);
+    --aw-dos-primary-text: var(--aw-dos-white);
+    --aw-dos-key: var(--aw-dos-dark-blue);
+    --aw-dos-primary-key: var(--aw-dos-bright-cyan);
+  }
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; margin: 0; }
+  body.aw-dos-startup {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: var(--aw-dos-desktop);
+    color: var(--aw-dos-text);
+  }
+  .aw-dos-window {
+    width: 36rem;
+    max-width: 100%;
+    border: 3px solid var(--aw-dos-dark-blue);
+    background: var(--aw-dos-window);
+    box-shadow: 8px 8px 0 #0008;
+  }
+  .aw-dos-titlebar {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 9px 14px;
+    background: var(--aw-dos-title);
+    color: var(--aw-dos-title-text);
+    font-weight: 700;
+    letter-spacing: .04em;
+  }
+  .aw-dos-panel { padding: 22px; }
+  .aw-dos-eyebrow {
+    margin-bottom: 8px;
+    color: var(--aw-dos-muted);
+    font-size: .75rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+  }
+  h1 {
+    margin: 0 0 8px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid var(--aw-dos-dark-gray);
+    font-size: 1.45rem;
+  }
+  p { margin: 12px 0 18px; color: var(--aw-dos-muted); line-height: 1.5; }
+  nav { display: grid; gap: 8px; }
+  nav a {
+    display: grid;
+    grid-template-columns: 2.5rem 1fr;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    padding: 8px 12px;
+    border: 2px outset var(--aw-dos-gray);
+    background: var(--aw-dos-action);
+    color: var(--aw-dos-action-text);
+    font-weight: 700;
+    text-decoration: none;
+  }
+  nav a:hover { background: var(--aw-dos-light-gray); }
+  nav a:focus-visible { outline: 3px solid var(--aw-dos-cyan); outline-offset: 2px; }
+  nav a.primary {
+    border-color: var(--aw-dos-dark-blue);
+    background: var(--aw-dos-primary);
+    color: var(--aw-dos-primary-text);
+  }
+  nav a.primary:hover { background: var(--aw-dos-blue); }
+  .aw-dos-key { color: var(--aw-dos-key); }
+  nav a.primary .aw-dos-key { color: var(--aw-dos-primary-key); }
+  .aw-dos-note {
+    display: block;
+    padding: 11px 22px;
+    border-top: 2px solid var(--aw-dos-gray);
+    background: var(--aw-dos-light-gray);
+    color: var(--aw-dos-muted);
+    font-size: .8rem;
+    line-height: 1.45;
+  }
   @media (prefers-color-scheme: dark) {
-    body { background: #161b22; color: #e6edf3; }
-    main { background: #21262d; box-shadow: 0 12px 40px #0008; }
-    p, small { color: #9da7b3; }
-    a { border-color: #444c56; }
-    a.primary { background: #1f6feb; border-color: #1f6feb; }
+    html:not([data-aw-theme="light"]) {
+      color-scheme: dark;
+      --aw-dos-desktop: #555555;
+      --aw-dos-window: #444444;
+      --aw-dos-gray: #666666;
+      --aw-dos-light-gray: #333333;
+      --aw-dos-title: #dadaff;
+      --aw-dos-title-text: #000000;
+      --aw-dos-text: #ffffff;
+      --aw-dos-muted: #d0d0d0;
+      --aw-dos-action: #222222;
+      --aw-dos-action-text: #ffffff;
+      --aw-dos-primary: #dadaff;
+      --aw-dos-primary-text: #000000;
+      --aw-dos-key: var(--aw-dos-bright-cyan);
+      --aw-dos-primary-key: var(--aw-dos-dark-blue);
+    }
+  }
+  html[data-aw-theme="dark"] {
+    color-scheme: dark;
+    --aw-dos-desktop: #555555;
+    --aw-dos-window: #444444;
+    --aw-dos-gray: #666666;
+    --aw-dos-light-gray: #333333;
+    --aw-dos-title: #dadaff;
+    --aw-dos-title-text: #000000;
+    --aw-dos-text: #ffffff;
+    --aw-dos-muted: #d0d0d0;
+    --aw-dos-action: #222222;
+    --aw-dos-action-text: #ffffff;
+    --aw-dos-primary: #dadaff;
+    --aw-dos-primary-text: #000000;
+    --aw-dos-key: var(--aw-dos-bright-cyan);
+    --aw-dos-primary-key: var(--aw-dos-dark-blue);
+  }
+  @media (max-width: 540px) {
+    body.aw-dos-startup { padding: 12px; }
+    .aw-dos-panel { padding: 16px; }
+    .aw-dos-titlebar { font-size: .85rem; }
+    .aw-dos-note { padding: 10px 16px; }
   }
 </style>
 </head>
-<body>
-<main>
+<body class="aw-dos-startup">
+<main class="aw-dos-window">
+  <div class="aw-dos-titlebar"><span>ARCHIVEWIKI</span><span>STARTUP MENU</span></div>
+  <section class="aw-dos-panel">
+  <div class="aw-dos-eyebrow">LOCAL ARCHIVE WORKSTATION</div>
   <h1>Welcome to ArchiveWiki</h1>
   <p>Choose an existing wiki on this Mac, or start a separate one.</p>
   <nav aria-label="Wiki actions">
-    <a class="primary" href="archivewiki://startup/login">Log in to an existing wiki</a>
-    <a href="archivewiki://startup/create">Create a new wiki</a>
-    <a href="archivewiki://startup/import">Import a backup as a new wiki</a>
-    <a href="archivewiki://startup/continue">Continue with the last wiki</a>
-    <a href="archivewiki://startup/quit">Quit ArchiveWiki</a>
+    <a class="primary" href="archivewiki://startup/login"><span class="aw-dos-key">01</span><span>Log in to an existing wiki</span></a>
+    <a href="archivewiki://startup/create"><span class="aw-dos-key">02</span><span>Create a new wiki</span></a>
+    <a href="archivewiki://startup/import"><span class="aw-dos-key">03</span><span>Import a backup as a new wiki</span></a>
+    <a href="archivewiki://startup/continue"><span class="aw-dos-key">04</span><span>Continue with the last wiki</span></a>
+    <a href="archivewiki://startup/quit"><span class="aw-dos-key">05</span><span>Quit ArchiveWiki</span></a>
   </nav>
-  <small>Existing wiki means a wiki stored on this Mac. Connecting to a hosted wiki is not supported yet.</small>
+  </section>
+  <small class="aw-dos-note">Existing wiki means a wiki stored on this Mac. Connecting to a hosted wiki is not supported yet.</small>
 </main>
 </body>
 </html>"##;
@@ -4925,7 +5054,7 @@ fn appearance_mode(l: &Layout) -> String {
     }
 }
 
-/// Runs at the start of every page: applies the saved appearance (the wiki's CSS reacts to data-aw-theme).
+/// Runs at the start of every page: applies the saved appearance for page styling.
 fn appearance_script(default_mode: &str) -> String {
     format!(
         "(function(){{var t='{default_mode}';\
@@ -5652,10 +5781,11 @@ fn run() -> Result<()> {
     let nav_origin = origin.clone();
     let popup_origin = origin.clone();
     let startup_page = !open_selected;
+    let appearance_script = appearance_script(&appearance_mode(&layout));
     let initialization_script = if open_selected {
-        format!("{}{}", appearance_script(&appearance_mode(&layout)), app_ui_script(&layout))
+        format!("{appearance_script}{}", app_ui_script(&layout))
     } else {
-        String::new()
+        appearance_script
     };
     let webview_builder = WebViewBuilder::new()
         .with_initialization_script(&initialization_script)
@@ -6339,6 +6469,9 @@ mod tests {
         assert_eq!(startup_action("archivewiki://startup/quit", false), None);
         assert!(STARTUP_HTML.contains("Log in to an existing wiki"));
         assert!(STARTUP_HTML.contains("Create a new wiki"));
+        assert!(STARTUP_HTML.contains("class=\"aw-dos-window\""));
+        assert!(STARTUP_HTML.contains("--aw-dos-blue: #0000aa"));
+        assert!(STARTUP_HTML.contains("html[data-aw-theme=\"dark\"]"));
     }
 
     #[test]
