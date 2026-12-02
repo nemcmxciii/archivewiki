@@ -44,7 +44,9 @@ function archivewiki_is_password_reset_asset($path, $host)
 
     if ($path === '/lib/exe/fetch.php') {
         parse_str($_SERVER['QUERY_STRING'] ?? '', $asset_query);
-        return in_array($asset_query['media'] ?? '', ['wiki:logo.svg', 'logo.svg', 'wiki:logo.png', 'logo.png'], true);
+        return in_array($asset_query['media'] ?? '', [
+            'wiki:logo.svg', 'logo.svg', 'wiki:logo.png', 'logo.png', 'wiki:logo_dark.png', 'logo_dark.png',
+        ], true);
     }
 
     return in_array($path, ['/lib/exe/css.php', '/lib/exe/js.php', '/lib/exe/manifest.php'], true)
