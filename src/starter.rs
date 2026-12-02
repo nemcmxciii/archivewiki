@@ -3,6 +3,7 @@
 
 use std::{
     fs,
+    io,
     path::{Path, PathBuf},
 };
 
@@ -49,6 +50,29 @@ pub fn replace_if_unchanged(wiki: &Path, updates: &[(&str, &str, &str)]) -> usiz
         }
     }
     replaced
+}
+
+/// Replace exact snippets in an existing starter page without disturbing surrounding user content.
+pub fn replace_exact_text(wiki: &Path, rel: &str, updates: &[(&str, &str)]) -> io::Result<bool> {
+    let path = wiki.join(rel);
+    let mut content = match fs::read_to_string(&path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+
+    let mut replaced = false;
+    for (previous, current) in updates {
+        if content.contains(previous) {
+            content = content.replace(previous, current);
+            replaced = true;
+        }
+    }
+
+    if replaced {
+        fs::write(path, content)?;
+    }
+    Ok(replaced)
 }
 
 /// Write each (relative path, text) that doesn't exist yet. Returns how many files were written.
@@ -138,6 +162,28 @@ mod tests {
         assert_eq!(
             fs::read_to_string(w.join("data/pages/journal.txt")).unwrap(),
             "my edited page\n"
+        );
+    }
+
+    #[test]
+    fn replace_exact_text_updates_starter_snippets_without_overwriting_custom_content() {
+        let w = temp("exact-replace");
+        let path = w.join("data/pages/portfolio/profile.txt");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "My custom overview\n\n{{topic>portfolio:employment?employment&table}}\n").unwrap();
+
+        assert!(replace_exact_text(
+            &w,
+            "data/pages/portfolio/profile.txt",
+            &[(
+                "{{topic>portfolio:employment?employment&table}}",
+                "{{topic>portfolio:employment?employment&table&desc}}",
+            )],
+        )
+        .unwrap());
+        assert_eq!(
+            fs::read_to_string(path).unwrap(),
+            "My custom overview\n\n{{topic>portfolio:employment?employment&table&desc}}\n"
         );
     }
 }

@@ -56,7 +56,7 @@ submit "Save employment record"
 </form>
 </WRAP>
 
-{{topic>portfolio:employment?employment&table&header&firsthl&date&nouser}}
+{{topic>portfolio:employment?employment&table&header&firsthl&date&nouser&desc}}
 </WRAP>
 
 <WRAP aw-dos-portfolio-section>
@@ -84,7 +84,7 @@ submit "Save credential"
 </form>
 </WRAP>
 
-{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser}}
+{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser&desc}}
 </WRAP>
 
 <WRAP aw-dos-portfolio-section>
@@ -112,7 +112,7 @@ submit "Save residence"
 </form>
 </WRAP>
 
-{{topic>portfolio:residential?residence&table&header&firsthl&date&nouser}}
+{{topic>portfolio:residential?residence&table&header&firsthl&date&nouser&desc}}
 </WRAP>
 
 **Privacy:** Include only what you need in this local profile. Avoid passwords, Social Security numbers, and full bank or account numbers.

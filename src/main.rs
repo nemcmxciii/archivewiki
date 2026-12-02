@@ -894,7 +894,7 @@ fn update_theme_cache_seed(wiki: &Path) {
 }
 
 // Starter structure, installed on first run; new pages are added and untouched built-in pages may be refreshed.
-const STARTER_VERSION: u32 = 32;
+const STARTER_VERSION: u32 = 33;
 const STARTER: &[(&str, &str)] = &[
     ("data/pages/start.txt", include_str!("starter/start.txt")),
     ("data/pages/sidebar.txt", include_str!("starter/sidebar.txt")),
@@ -3931,7 +3931,7 @@ fn sync_wiki(bundle: &Path, wiki: &Path) -> Result<()> {
         }
     }
     install_branding(wiki);
-    install_starter(wiki);
+    install_starter(wiki)?;
 
     // First run: conf/local.php doesn't exist yet, so install.php is kept and ArchiveWiki opens DokuWiki's own
     // setup wizard (wiki name, admin account, ACL policy). Once the wizard has written local.php, DokuWiki asks
@@ -4053,11 +4053,11 @@ fn random_token() -> String {
 
 /// Starter pages, namespace templates and the friendly "page not found" text. Pristine shipped pages can be refreshed;
 /// customized files are preserved, and missing starter files are added when the starter version changes.
-fn install_starter(wiki: &Path) {
+fn install_starter(wiki: &Path) -> Result<()> {
     let marker = wiki.join(".archivewiki-starter");
     let have = fs::read_to_string(&marker).ok().and_then(|t| t.trim().parse::<u32>().ok()).unwrap_or(0);
     if have >= STARTER_VERSION {
-        return;
+        return Ok(());
     }
     starter::replace_if_unchanged(
         wiki,
@@ -4071,6 +4071,11 @@ fn install_starter(wiki: &Path) {
                 "data/pages/portfolio/start.txt",
                 include_str!("starter/legacy/portfolio_start_v30.txt"),
                 include_str!("starter/portfolio_start.txt"),
+            ),
+            (
+                "data/pages/portfolio/profile.txt",
+                include_str!("starter/legacy/portfolio_profile_v32.txt"),
+                include_str!("starter/portfolio_profile.txt"),
             ),
             (
                 "data/pages/portfolio/profile.txt",
@@ -4329,10 +4334,29 @@ fn install_starter(wiki: &Path) {
             ),
         ],
     );
+    starter::replace_exact_text(
+        wiki,
+        "data/pages/portfolio/profile.txt",
+        &[
+            (
+                "{{topic>portfolio:employment?employment&table&header&firsthl&date&nouser}}",
+                "{{topic>portfolio:employment?employment&table&header&firsthl&date&nouser&desc}}",
+            ),
+            (
+                "{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser}}",
+                "{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser&desc}}",
+            ),
+            (
+                "{{topic>portfolio:residential?residence&table&header&firsthl&date&nouser}}",
+                "{{topic>portfolio:residential?residence&table&header&firsthl&date&nouser&desc}}",
+            ),
+        ],
+    )?;
     starter::retire_legacy(wiki, LEGACY);
     starter::write_missing(wiki, STARTER);
     starter::write_missing(wiki, deuterocanon::PAGES);
-    let _ = fs::write(&marker, STARTER_VERSION.to_string());
+    fs::write(&marker, STARTER_VERSION.to_string())?;
+    Ok(())
 }
 
 /// Curated plugins shipped with the app. Existing plugins are not overwritten, except the prior ArchiveWiki
@@ -6829,7 +6853,7 @@ mod tests {
         std::fs::write(&saved_job, "====== My saved job ======\n").unwrap();
         std::fs::write(wiki.join(".archivewiki-starter"), "30").unwrap();
 
-        install_starter(&wiki);
+        install_starter(&wiki).unwrap();
 
         assert!(std::fs::read_to_string(pages.join("portfolio/start.txt")).unwrap().contains("====== Portfolio ======"));
         assert!(std::fs::read_to_string(pages.join("sidebar.txt")).unwrap().contains("[[portfolio:start|Portfolio]]"));
@@ -6839,14 +6863,14 @@ mod tests {
         assert!(profile.contains("===== Education & credentials ====="));
         assert!(profile.contains("===== Residential history ====="));
         assert!(profile.contains("action template portfolio:employment:entry_template"));
-        assert!(profile.contains("{{topic>portfolio:employment?employment&table&header&firsthl&date&nouser}}"));
-        assert!(profile.contains("{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser}}"));
-        assert!(profile.contains("{{topic>portfolio:residential?residence&table&header&firsthl&date&nouser}}"));
+        assert!(profile.contains("{{topic>portfolio:employment?employment&table&header&firsthl&date&nouser&desc}}"));
+        assert!(profile.contains("{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser&desc}}"));
+        assert!(profile.contains("{{topic>portfolio:residential?residence&table&header&firsthl&date&nouser&desc}}"));
         assert!(std::fs::read_to_string(pages.join("portfolio/employment.txt"))
             .unwrap()
             .contains("[[portfolio:profile|Open your professional profile]]"));
         assert_eq!(std::fs::read_to_string(saved_job).unwrap(), "====== My saved job ======\n");
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "32");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "33");
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -6870,17 +6894,45 @@ mod tests {
         std::fs::write(&saved_residence, "====== My saved residence ======\n").unwrap();
         std::fs::write(wiki.join(".archivewiki-starter"), "31").unwrap();
 
-        install_starter(&wiki);
+        install_starter(&wiki).unwrap();
 
         let profile = std::fs::read_to_string(pages.join("portfolio/profile.txt")).unwrap();
-        assert!(profile.contains("{{topic>portfolio:employment?employment&table&header&firsthl&date&nouser}}"));
-        assert!(profile.contains("{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser}}"));
-        assert!(profile.contains("{{topic>portfolio:residential?residence&table&header&firsthl&date&nouser}}"));
+        assert!(profile.contains("{{topic>portfolio:employment?employment&table&header&firsthl&date&nouser&desc}}"));
+        assert!(profile.contains("{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser&desc}}"));
+        assert!(profile.contains("{{topic>portfolio:residential?residence&table&header&firsthl&date&nouser&desc}}"));
         assert!(std::fs::read_to_string(pages.join("portfolio/residential/entry_template.txt"))
             .unwrap()
             .contains("====== @@Street address@@ — @@City, state, ZIP@@ ======"));
         assert_eq!(std::fs::read_to_string(saved_residence).unwrap(), "====== My saved residence ======\n");
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "32");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "33");
+        std::fs::remove_dir_all(support).unwrap();
+    }
+
+    #[test]
+    fn portfolio_v32_profile_upgrade_shows_record_content_in_the_tables() {
+        let support = std::env::temp_dir().join(format!("archivewiki-portfolio-v32-{}", super::random_token()));
+        let wiki = support.join("wiki");
+        let pages = wiki.join("data/pages");
+        std::fs::create_dir_all(pages.join("portfolio/employment")).unwrap();
+        let customized_profile = include_str!("starter/legacy/portfolio_profile_v32.txt")
+            .replace("Use the page's **Edit** button", "In this profile, use the page's **Edit** button");
+        std::fs::write(pages.join("portfolio/profile.txt"), customized_profile).unwrap();
+        let saved_job = pages.join("portfolio/employment/job_0001.txt");
+        std::fs::write(&saved_job, "====== Acme — Archivist ======\n\n| Employer | Acme |\n| Job title | Archivist |\n").unwrap();
+        std::fs::write(wiki.join(".archivewiki-starter"), "32").unwrap();
+
+        install_starter(&wiki).unwrap();
+
+        let profile = std::fs::read_to_string(pages.join("portfolio/profile.txt")).unwrap();
+        assert!(profile.contains("In this profile, use the page's **Edit** button"));
+        assert!(profile.contains("{{topic>portfolio:employment?employment&table&header&firsthl&date&nouser&desc}}"));
+        assert!(profile.contains("{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser&desc}}"));
+        assert!(profile.contains("{{topic>portfolio:residential?residence&table&header&firsthl&date&nouser&desc}}"));
+        assert_eq!(
+            std::fs::read_to_string(saved_job).unwrap(),
+            "====== Acme — Archivist ======\n\n| Employer | Acme |\n| Job title | Archivist |\n"
+        );
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "33");
         std::fs::remove_dir_all(support).unwrap();
     }
 
