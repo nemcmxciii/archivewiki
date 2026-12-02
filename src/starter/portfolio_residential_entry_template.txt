@@ -1,4 +1,4 @@
-====== Residence record #@@Record number@@ ======
+====== @@Street address@@ — @@City, state, ZIP@@ ======
 
 ^ Information ^ Details ^
 | Street address | @@Street address@@ |

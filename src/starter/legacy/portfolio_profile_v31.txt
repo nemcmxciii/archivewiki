@@ -1,0 +1,118 @@
+====== Your Professional Profile ======
+
+Use the page's **Edit** button to replace the example text in this overview with your own details. The forms and saved records below are part of the same profile page; leave their form markup in place.
+
+<WRAP aw-dos-portfolio-profile>
+<WRAP aw-dos-portfolio-banner>
+PROFILE OVERVIEW
+</WRAP>
+<WRAP aw-dos-portfolio-intro>
+===== Headline =====
+
+Role, specialty, or what you are working toward.
+
+===== About =====
+
+Write a short introduction: what you do, what matters to you in your work, or what you hope to do next.
+
+===== Skills and interests =====
+
+  * Add a skill or area of interest
+  * Add another skill or interest
+
+===== Location =====
+
+City or region (optional).
+
+===== Links and highlights =====
+
+Add a portfolio link, project, publication, or other highlight you want to remember (optional).
+</WRAP>
+</WRAP>
+
+<WRAP aw-dos-portfolio-section>
+===== Experience =====
+
+Add roles and accomplishments here. Saved records appear below this form.
+
+<WRAP aw-employment-form>
+<form>
+action template portfolio:employment:entry_template portfolio:employment:job_@@Record number@@
+thanks "Employment record saved. Open the new record below to review or edit it."
+hiddenautoinc "Record number" 0000
+hidden "recordtype" =employment
+textbox "Employer name"
+textbox "Employer address or work location" !
+textbox "Job title"
+textbox "From (MM/YYYY)"
+textbox "To (MM/YYYY; leave blank if current)" !
+textarea "Main duties and accomplishments" x4 !
+textbox "Supervisor or reference name (optional)" !
+textbox "Reference phone or email (optional)" !
+textbox "Hours or work schedule (optional)" !
+textbox "Pay rate and pay period (optional)" !
+textarea "Reason for leaving (optional)" x2 !
+submit "Save employment record"
+</form>
+</WRAP>
+
+{{topic>portfolio:employment?employment}}
+</WRAP>
+
+<WRAP aw-dos-portfolio-section>
+===== Education & credentials =====
+
+Add degrees, licenses, certificates, and relevant training. Saved records appear below this form.
+
+<WRAP aw-credential-form>
+<form>
+action template portfolio:credentials:entry_template portfolio:credentials:credential_@@Record number@@
+thanks "Credential saved. Open the new record below to review or edit it."
+hiddenautoinc "Record number" 0000
+hidden "recordtype" =credential
+select "Type" "Degree|License|Certification|Training|Other"
+textbox "Credential or program name"
+textbox "School or issuing organization"
+textbox "Dates attended (MM/YYYY; optional)" !
+textbox "Field or specialization (optional)" !
+textbox "Date earned or completed (optional)" !
+select "Status" "Completed|Active|Expired|In progress"
+textbox "Expiration or renewal date (optional)" !
+textbox "License or certificate number and state (optional)" !
+textbox "Verification or document location (optional)" !
+submit "Save credential"
+</form>
+</WRAP>
+
+{{topic>portfolio:credentials?credential}}
+</WRAP>
+
+<WRAP aw-dos-portfolio-section>
+===== Residential history =====
+
+Add address history when it is useful for applications. Saved records appear below this form.
+
+<WRAP aw-residence-form>
+<form>
+action template portfolio:residential:entry_template portfolio:residential:residence_@@Record number@@
+thanks "Residence saved. Open the new record below to review or edit it."
+hiddenautoinc "Record number" 0000
+hidden "recordtype" =residence
+textbox "Street address"
+textbox "Unit or apartment" !
+textbox "City, state, ZIP"
+select "Housing type" "Rent|Own|Other"
+textbox "From (MM/YYYY)"
+textbox "To (MM/YYYY; leave blank if current)" !
+textbox "Monthly rent or mortgage (optional)" !
+textbox "Landlord or property manager (optional)" !
+textbox "Landlord phone or email (optional)" !
+textarea "Reason for moving (optional)" x3 !
+submit "Save residence"
+</form>
+</WRAP>
+
+{{topic>portfolio:residential?residence}}
+</WRAP>
+
+**Privacy:** Include only what you need in this local profile. Avoid passwords, Social Security numbers, and full bank or account numbers.

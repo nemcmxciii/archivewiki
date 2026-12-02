@@ -894,7 +894,7 @@ fn update_theme_cache_seed(wiki: &Path) {
 }
 
 // Starter structure, installed on first run; new pages are added and untouched built-in pages may be refreshed.
-const STARTER_VERSION: u32 = 31;
+const STARTER_VERSION: u32 = 32;
 const STARTER: &[(&str, &str)] = &[
     ("data/pages/start.txt", include_str!("starter/start.txt")),
     ("data/pages/sidebar.txt", include_str!("starter/sidebar.txt")),
@@ -4074,6 +4074,11 @@ fn install_starter(wiki: &Path) {
             ),
             (
                 "data/pages/portfolio/profile.txt",
+                include_str!("starter/legacy/portfolio_profile_v31.txt"),
+                include_str!("starter/portfolio_profile.txt"),
+            ),
+            (
+                "data/pages/portfolio/profile.txt",
                 include_str!("starter/legacy/portfolio_profile_v30.txt"),
                 include_str!("starter/portfolio_profile.txt"),
             ),
@@ -4091,6 +4096,11 @@ fn install_starter(wiki: &Path) {
                 "data/pages/portfolio/credentials.txt",
                 include_str!("starter/legacy/portfolio_credentials_v30.txt"),
                 include_str!("starter/portfolio_credentials.txt"),
+            ),
+            (
+                "data/pages/portfolio/residential/entry_template.txt",
+                include_str!("starter/legacy/portfolio_residential_entry_template_v31.txt"),
+                include_str!("starter/portfolio_residential_entry_template.txt"),
             ),
             (
                 "data/pages/sidebar.txt",
@@ -6829,11 +6839,48 @@ mod tests {
         assert!(profile.contains("===== Education & credentials ====="));
         assert!(profile.contains("===== Residential history ====="));
         assert!(profile.contains("action template portfolio:employment:entry_template"));
+        assert!(profile.contains("{{topic>portfolio:employment?employment&table&header&firsthl&date&nouser}}"));
+        assert!(profile.contains("{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser}}"));
+        assert!(profile.contains("{{topic>portfolio:residential?residence&table&header&firsthl&date&nouser}}"));
         assert!(std::fs::read_to_string(pages.join("portfolio/employment.txt"))
             .unwrap()
             .contains("[[portfolio:profile|Open your professional profile]]"));
         assert_eq!(std::fs::read_to_string(saved_job).unwrap(), "====== My saved job ======\n");
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "31");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "32");
+        std::fs::remove_dir_all(support).unwrap();
+    }
+
+    #[test]
+    fn portfolio_v31_profile_and_residence_template_upgrade_without_losing_records() {
+        let support = std::env::temp_dir().join(format!("archivewiki-portfolio-v31-{}", super::random_token()));
+        let wiki = support.join("wiki");
+        let pages = wiki.join("data/pages");
+        std::fs::create_dir_all(pages.join("portfolio/residential")).unwrap();
+        std::fs::write(
+            pages.join("portfolio/profile.txt"),
+            include_str!("starter/legacy/portfolio_profile_v31.txt"),
+        )
+        .unwrap();
+        std::fs::write(
+            pages.join("portfolio/residential/entry_template.txt"),
+            include_str!("starter/legacy/portfolio_residential_entry_template_v31.txt"),
+        )
+        .unwrap();
+        let saved_residence = pages.join("portfolio/residential/residence_0001.txt");
+        std::fs::write(&saved_residence, "====== My saved residence ======\n").unwrap();
+        std::fs::write(wiki.join(".archivewiki-starter"), "31").unwrap();
+
+        install_starter(&wiki);
+
+        let profile = std::fs::read_to_string(pages.join("portfolio/profile.txt")).unwrap();
+        assert!(profile.contains("{{topic>portfolio:employment?employment&table&header&firsthl&date&nouser}}"));
+        assert!(profile.contains("{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser}}"));
+        assert!(profile.contains("{{topic>portfolio:residential?residence&table&header&firsthl&date&nouser}}"));
+        assert!(std::fs::read_to_string(pages.join("portfolio/residential/entry_template.txt"))
+            .unwrap()
+            .contains("====== @@Street address@@ — @@City, state, ZIP@@ ======"));
+        assert_eq!(std::fs::read_to_string(saved_residence).unwrap(), "====== My saved residence ======\n");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "32");
         std::fs::remove_dir_all(support).unwrap();
     }
 

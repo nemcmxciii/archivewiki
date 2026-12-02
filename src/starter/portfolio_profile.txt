@@ -33,7 +33,7 @@ Add a portfolio link, project, publication, or other highlight you want to remem
 <WRAP aw-dos-portfolio-section>
 ===== Experience =====
 
-Add roles and accomplishments here. Saved records appear below this form.
+Add roles and accomplishments here. Saved records appear in a table below this form.
 
 <WRAP aw-employment-form>
 <form>
@@ -56,13 +56,13 @@ submit "Save employment record"
 </form>
 </WRAP>
 
-{{topic>portfolio:employment?employment}}
+{{topic>portfolio:employment?employment&table&header&firsthl&date&nouser}}
 </WRAP>
 
 <WRAP aw-dos-portfolio-section>
 ===== Education & credentials =====
 
-Add degrees, licenses, certificates, and relevant training. Saved records appear below this form.
+Add degrees, licenses, certificates, and relevant training. Saved records appear in a table below this form.
 
 <WRAP aw-credential-form>
 <form>
@@ -84,13 +84,13 @@ submit "Save credential"
 </form>
 </WRAP>
 
-{{topic>portfolio:credentials?credential}}
+{{topic>portfolio:credentials?credential&table&header&firsthl&date&nouser}}
 </WRAP>
 
 <WRAP aw-dos-portfolio-section>
 ===== Residential history =====
 
-Add address history when it is useful for applications. Saved records appear below this form.
+Add address history when it is useful for applications. Saved records appear in a table below this form.
 
 <WRAP aw-residence-form>
 <form>
@@ -112,7 +112,7 @@ submit "Save residence"
 </form>
 </WRAP>
 
-{{topic>portfolio:residential?residence}}
+{{topic>portfolio:residential?residence&table&header&firsthl&date&nouser}}
 </WRAP>
 
 **Privacy:** Include only what you need in this local profile. Avoid passwords, Social Security numbers, and full bank or account numbers.
