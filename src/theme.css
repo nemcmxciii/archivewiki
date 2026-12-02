@@ -172,6 +172,10 @@
     color: var(--aw-dos-black);
   }
 
+  #dw__toc {
+    display: none !important;
+  }
+
   #dokuwiki__content > .pad {
     margin-top: .45rem;
     margin-right: .45rem;
