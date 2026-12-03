@@ -57,23 +57,27 @@ const FAVICON_ICO: &[u8] = include_bytes!("../assets/branding/favicon.ico");
 const TOUCH_ICON_PNG: &[u8] = include_bytes!("../assets/branding/apple-touch-icon.png");
 // logo.png is a wide DOS-style mark and bitmap wordmark. DokuWiki draws it at 64px high, keeping its title
 // text only for screen readers.
-const BRANDING_VERSION: u32 = 23;
+const BRANDING_VERSION: u32 = 24;
 const LOGO_DARK_PNG: &[u8] = include_bytes!("../assets/branding/logo_dark.png");
 const PREVIOUS_LOGO_SHA256: &[&str] = &[
+    "0018e3aeef489f5bae0c499ea872c7a448c0988f9e5d66c1a26dadbdb1cf8f10",
     "ff4eb460c0590fb2173e31385e1c8097bda18b73e3bdd230336fea58c3ec80f2",
     "93371ae6904d2e39f0ad2fce4de8423357c76d9c5ca78fbdc43b8a38207c008c",
     // ArchiveWiki's earlier compass-and-book logo, still present in some existing wikis.
     "5730083132450efd4b9102aaa71301febe61027a7c6c9ea468d9ce31780e7679",
 ];
 const PREVIOUS_DARK_LOGO_SHA256: &[&str] = &[
+    "8ef8d6adf76fd33325c04851050cdbd65cf6b00ec3c390acff1d85e73499ae82",
     "26ac9cf53e000f64d83e198c23247345a914777f5d49265cc4fb9aed273c533d",
     "5c6dc1667df88962e86902d0f794a685b94f3d44a0d3117d80a7e20b8b8e809e",
 ];
 const PREVIOUS_FAVICON_SHA256: &[&str] = &[
+    "414653248f6af6c683196f7217572493e986e8c75f4662a6a8627fa4acd32501",
     "f884732993774d6efde4ebcab8c8abd5421324de97dffb98d1d860a345fcfd9f",
     "28b753903631319e446f505e53fda59bc4a4a609f46133fb55943465a2a67acd",
 ];
 const PREVIOUS_TOUCH_ICON_SHA256: &[&str] = &[
+    "f598916804dea3beff5585be31af3da1e5bb2fb3e58ca32c68856083b58270cb",
     "2791f63a6357a211c8be8415aa6d0e0a3c7ce34a334b8b2a8e37fe0d41a38ed8",
     "21c8586cbd8b658481730b91ccb4b6ce9e4680f4b2bfd15abaa0997f1adf6eb6",
 ];
@@ -7398,7 +7402,7 @@ mod tests {
         let css = std::fs::read_to_string(wiki.join("conf/userstyle.css")).unwrap();
         assert!(css.contains("/* Keep this user style. */"));
         assert!(css.contains("#dw__toc {\n  display: none !important;"));
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-branding")).unwrap(), "23");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-branding")).unwrap(), "24");
         let media = wiki.join("data/media/wiki");
         assert_eq!(std::fs::read(media.join("logo.png")).unwrap(), super::LOGO_PNG);
         assert_eq!(std::fs::read(media.join("logo_dark.png")).unwrap(), super::LOGO_DARK_PNG);

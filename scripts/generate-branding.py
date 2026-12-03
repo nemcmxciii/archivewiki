@@ -63,42 +63,28 @@ class Image:
         )
 
 
-def draw_mark(image, x, y, cell):
-    size = 16 * cell
-    image.rect(x, y, size, size, TERMINAL_DIVIDER)
-    image.rect(x + cell, y + cell, size - 2 * cell, size - 2 * cell, TERMINAL_BACKGROUND)
+def draw_mark(image, x, y, cell, ink=PHOSPHOR):
+    """Draw the book inside terminal brackets, with a block cursor beneath it."""
+    def rule(col, row, width, height, color):
+        image.rect(x + col * cell, y + row * cell, width * cell, height * cell, color)
 
-    def cells(points, color):
-        for col, row in points:
-            image.rect(x + col * cell, y + row * cell, cell, cell, color)
+    rule(0, 0, 16, 16, TERMINAL_DIVIDER)
+    rule(1, 1, 14, 14, TERMINAL_BACKGROUND)
 
-    compass = []
-    for row in (1, 2, 3):
-        compass.extend(((7, row), (8, row)))
-    for col in (1, 2, 3):
-        compass.extend(((col, 7), (col, 8), (15 - col, 7), (15 - col, 8)))
-    for row in (12, 13, 14):
-        compass.extend(((7, row), (8, row)))
-    cells(compass, PHOSPHOR_MUTED)
+    for col, rail in ((2, 2), (12, 13)):
+        rule(col, 3, 2, 1, PHOSPHOR_MUTED)
+        rule(rail, 4, 1, 8, PHOSPHOR_MUTED)
+        rule(col, 12, 2, 1, PHOSPHOR_MUTED)
 
-    outline = []
-    outline.extend((col, 5) for col in range(4, 8))
-    outline.extend((col, 5) for col in range(8, 12))
-    for row in range(6, 10):
-        outline.extend(((3, row), (7, row), (8, row), (12, row)))
-    outline.extend((col, 10) for col in range(4, 8))
-    outline.extend((col, 10) for col in range(8, 12))
-    cells(outline, PHOSPHOR)
-
-    for row in range(6, 10):
-        for col in (4, 5, 6, 9, 10, 11):
-            image.rect(x + col * cell, y + row * cell, cell, cell, PHOSPHOR_MUTED)
-    for row in (7, 8):
-        image.rect(x + 4 * cell, y + row * cell, 3 * cell, cell, TERMINAL_BACKGROUND)
-        image.rect(x + 9 * cell, y + row * cell, 3 * cell, cell, TERMINAL_BACKGROUND)
-    cells(((7, row) for row in range(5, 11)), PHOSPHOR_BRIGHT)
-    cells(((8, row) for row in range(5, 11)), PHOSPHOR_BRIGHT)
-
+    for col in (4, 9):
+        rule(col, 4, 3, 1, ink)
+        rule(col, 10, 3, 1, ink)
+    rule(4, 5, 1, 5, ink)
+    rule(11, 5, 1, 5, ink)
+    rule(7, 5, 2, 6, ink)
+    rule(5, 7, 1, 1, PHOSPHOR_MUTED)
+    rule(10, 7, 1, 1, PHOSPHOR_MUTED)
+    rule(9, 12, 2, 1, ink)
 
 def draw_wordmark(image, x, y, scale, color):
     for index, letter in enumerate("ARCHIVEWIKI"):
@@ -116,18 +102,18 @@ def draw_wordmark(image, x, y, scale, color):
 
 
 def make_logo(wordmark_color):
-    image = Image(535, 128)
-    draw_mark(image, 8, 8, 7)
-    draw_wordmark(image, 140, 43, 6, wordmark_color)
+    image = Image(525, 128)
+    draw_mark(image, 8, 16, 6, wordmark_color)
+    draw_wordmark(image, 124, 43, 6, wordmark_color)
     return image.png()
 
 
 def make_icon(size, background, margin):
     image = Image(size, size, background)
-    mark_size = size - 2 * margin
-    draw_mark(image, margin, margin, mark_size // 16)
+    cell = (size - 2 * margin) // 16
+    inset = (size - 16 * cell) // 2
+    draw_mark(image, inset, inset, cell)
     return image
-
 
 def ico_from_png(png, size):
     header = struct.pack("<HHH", 0, 1, 1)
