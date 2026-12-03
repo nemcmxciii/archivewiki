@@ -1210,7 +1210,7 @@ fn update_theme_cache_seed(wiki: &Path) -> std::io::Result<()> {
 }
 
 // Starter structure, installed on first run; new pages are added and untouched built-in pages may be refreshed.
-const STARTER_VERSION: u32 = 41;
+const STARTER_VERSION: u32 = 42;
 const GENEALOGY_TEMPLATE_V36: &str = concat!(
     "====== @!!PAGE@ ======\n\n",
     "<person>\n",
@@ -4588,6 +4588,11 @@ fn install_starter(wiki: &Path) -> Result<()> {
                 include_str!("starter/bible/start.txt"),
             ),
             (
+                "data/pages/bible/start.txt",
+                include_str!("starter/legacy/bible_study_start_v41.txt"),
+                include_str!("starter/bible/start.txt"),
+            ),
+            (
                 "data/pages/genealogy/start.txt",
                 include_str!("starter/legacy/genealogy_start_v20.txt"),
                 include_str!("starter/genealogy_start.txt"),
@@ -4620,6 +4625,11 @@ fn install_starter(wiki: &Path) -> Result<()> {
             (
                 "data/pages/bible/notes/start.txt",
                 include_str!("starter/legacy/bible_notes_start_v18.txt"),
+                include_str!("starter/bible/notes/start.txt"),
+            ),
+            (
+                "data/pages/bible/notes/start.txt",
+                include_str!("starter/legacy/bible_study_notes_start_v41.txt"),
                 include_str!("starter/bible/notes/start.txt"),
             ),
             (
@@ -6988,7 +6998,8 @@ fn run() -> Result<()> {
     let appearance_script = appearance_script(&appearance_mode(&layout));
     let initialization_script = format!(
         "{appearance_script}\n{}\n{}\n{}",
-        include_str!("drafts.js"), app_ui_script(&layout), bible_study_script()
+        // Prefill new study notes before draft protection records the starting editor text.
+        bible_study_script(), include_str!("drafts.js"), app_ui_script(&layout)
     );
     let webview_builder = WebViewBuilder::new()
         .with_initialization_script(&initialization_script)
@@ -7610,6 +7621,34 @@ mod tests {
 
             assert_eq!(std::fs::read_to_string(wiki.join(entries).join("_template.txt")).unwrap(), expected);
             assert_eq!(std::fs::read_to_string(wiki.join(entries).join("saved.txt")).unwrap(), "An existing study note.");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn bible_help_upgrade_preserves_custom_landing_pages() {
+        let root = std::env::temp_dir().join(format!("archivewiki-bible-help-{}", super::random_token()));
+        let pages = [
+            ("data/pages/bible/start.txt", include_str!("starter/legacy/bible_study_start_v41.txt"), include_str!("starter/bible/start.txt")),
+            ("data/pages/bible/notes/start.txt", include_str!("starter/legacy/bible_study_notes_start_v41.txt"), include_str!("starter/bible/notes/start.txt")),
+        ];
+
+        for (name, customized) in [("stock", false), ("custom", true)] {
+            let wiki = root.join(name);
+            for (path, previous, _) in pages {
+                let page = wiki.join(path);
+                std::fs::create_dir_all(page.parent().unwrap()).unwrap();
+                let content = if customized { format!("{previous}\nMy reference list.\n") } else { previous.to_owned() };
+                std::fs::write(page, content).unwrap();
+            }
+            std::fs::write(wiki.join(".archivewiki-starter"), "41").unwrap();
+
+            install_starter(&wiki).unwrap();
+
+            for (path, previous, refreshed) in pages {
+                let expected = if customized { format!("{previous}\nMy reference list.\n") } else { refreshed.to_owned() };
+                assert_eq!(std::fs::read_to_string(wiki.join(path)).unwrap(), expected);
+            }
         }
         std::fs::remove_dir_all(root).unwrap();
     }

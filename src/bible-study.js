@@ -18,9 +18,11 @@
     return `/doku.php?${query}`;
   }
 
-  function noteId(reference) {
+  function studyNoteUrl(reference) {
     const verses = fragment(reference).replace('#verse_', '_v');
-    return `bible:notes:entry:passage_${reference.book.id}_c${reference.chapter}${verses}`;
+    const id = `bible:notes:entry:passage_${reference.book.id}_c${reference.chapter}${verses}`;
+    // DokuWiki offers recovery when a draft exists and opens the normal editor otherwise.
+    return pageUrl(id, 'draft');
   }
 
   function verseMarkers(page) {
@@ -70,8 +72,6 @@
       : `====== ${title} ======`;
     const body = heading ? editor.value.slice(heading[0].length).replace(/^\n+/, '') : editor.value;
     editor.value = `${firstLine}\n\nPassage: ${backlink}\n\n${body}`;
-    editor.dispatchEvent(new Event('input', { bubbles: true }));
-    editor.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
   function link(label, href, className) {
@@ -83,11 +83,17 @@
   }
 
   function existingNoteLinks(page, current) {
+    const chapter = current?.chapter;
     for (const anchor of page.querySelectorAll('a[href]')) {
+      const label = anchor.textContent.trim().replace(/\s+/g, ' ').toLowerCase();
+      const isCreateNote = label === 'create a study note' || (!chapter && label === 'create a topic note');
+      if (!isCreateNote || anchor.closest('.plgn__pglist')) continue;
+      if (chapter && !anchor.closest('p')?.textContent.trimStart().startsWith('For study:')) continue;
       const destination = new URL(anchor.href, location.href);
-      if (destination.origin !== location.origin || destination.searchParams.get('id') !== 'bible:notes:entry:new') continue;
-      if (current?.chapter) {
-        anchor.href = pageUrl(noteId(current), 'edit');
+      if (destination.origin !== location.origin || destination.pathname !== location.pathname || destination.hash ||
+          destination.searchParams.get('id') !== 'bible:notes:entry:new' || [...destination.searchParams].length !== 1) continue;
+      if (chapter) {
+        anchor.href = studyNoteUrl(current);
         anchor.textContent = 'Study this chapter';
       } else {
         const topicUrl = () => pageUrl(`bible:notes:entry:topic_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`, 'edit');
@@ -126,7 +132,7 @@
     const actions = document.createElement('div');
     actions.className = 'aw-bible-actions';
     const notesLink = link('Study notes', pageUrl(notes));
-    const study = current?.chapter ? link('Study this chapter', pageUrl(noteId(current), 'edit')) : null;
+    const study = current?.chapter ? link('Study this chapter', studyNoteUrl(current)) : null;
     if (study) actions.append(study);
     actions.append(notesLink);
     tools.append(form, actions);
@@ -147,7 +153,7 @@
       if (!study) return true;
       if (selectedLink) selectedLink.remove();
       for (const marker of new Set(markers.values())) marker.classList.remove('aw-bible-selected');
-      study.href = pageUrl(noteId(reference), 'edit');
+      study.href = studyNoteUrl(reference);
       study.textContent = first ? `Study ${references.format(reference)}` : 'Study this chapter';
       if (first) {
         for (let verse = first; verse <= last; verse++) markers.get(verse)?.classList.add('aw-bible-selected');
@@ -165,13 +171,23 @@
 
     function applyFragment() {
       if (!current?.chapter) return;
+      select(current, false);
       const hash = location.hash.match(/^#verse_([1-9][0-9]{0,2})(?:_([1-9][0-9]{0,2}))?$/);
       if (!hash) {
-        select(current, false);
+        input.value = '';
+        if (location.hash.startsWith('#verse_')) {
+          status.textContent = 'This verse link is unavailable. Enter a verse number to jump to the passage.';
+        }
         return;
       }
       const reference = { ...current, firstVerse: Number(hash[1]), lastVerse: Number(hash[2] || hash[1]) };
-      if (reference.firstVerse <= reference.lastVerse && select(reference, true)) input.value = references.format(reference);
+      input.value = references.format(reference);
+      if (reference.firstVerse > reference.lastVerse) {
+        status.textContent = 'Enter the first verse before the last verse in the range.';
+        input.setAttribute('aria-invalid', 'true');
+      } else if (!select(reference, true)) {
+        input.setAttribute('aria-invalid', 'true');
+      }
     }
 
     form.addEventListener('submit', event => {
@@ -207,9 +223,8 @@
     if (!references || !location.pathname.endsWith('/doku.php')) return;
     const query = new URLSearchParams(location.search);
     const action = query.get('do');
-    if (action === 'edit') {
-      if (window.jQuery) window.jQuery(addStudyNoteReference);
-      else addStudyNoteReference();
+    if (action === 'edit' || action === 'draft') {
+      addStudyNoteReference();
       return;
     }
     if (action && action !== 'show') return;

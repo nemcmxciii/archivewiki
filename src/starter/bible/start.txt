@@ -20,11 +20,12 @@ A quiet place to read and study the World English Bible (WEB). This edition incl
 
 ===== Study with ArchiveWiki =====
 
-  * Open a book, then choose a chapter. Use the Previous and Next links to keep reading.
-  * [[bible:notes:start|Open Bible study notes]], [[bible:notes:topics|browse by topic]], or [[bible:notes:entry:new|create a study note]].
-  * Use [[bible:notes:setup|one-time setup]] to add structured study fields.
+  * Use **Go to passage** for a chapter, verse, or range within one chapter, such as ''John 3:16–18''. Within a chapter, you can also enter just the verse or range. You can browse by book and chapter and use Previous and Next to keep reading.
+  * Use **Study this chapter** or **Study this passage** to open a note with a link back to the text. Save the note to keep your writing.
+  * [[bible:notes:start|Open Bible study notes]], [[bible:notes:topics|browse by topic]], or [[bible:notes:entry:new|create a topic note]].
+  * Use [[bible:notes:setup|one-time setup]] if you want structured fields and filters.
   * Use ArchiveWiki search to look for words and phrases in the translation.
 
 ===== About this edition =====
 
-World English Bible Updated (WEB Updated), 2024 edition. The source archive identifies this edition as public domain and includes the Deuterocanonical books and sections. Esther (Greek edition) and Daniel (Greek edition) are complete Greek-text editions that include their Deuterocanonical material; the standard WEB Esther and Daniel pages remain available. Scripture text is kept separate from personal notes so it remains readable and unchanged.
+World English Bible Updated (WEB Updated), 2024 edition. This edition includes the Deuterocanonical books and sections. The Greek editions of Esther and Daniel are presented in English with their Deuterocanonical additions, alongside the standard WEB editions. Scripture and study notes are stored on separate pages. [[https://ebible.org/engwebu/copyright.htm|World English Bible public-domain notice]]

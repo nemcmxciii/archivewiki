@@ -6,6 +6,7 @@ ArchiveWiki is a native shell around other people's open-source work. Please kee
 |---|---|---|---|
 | DokuWiki | The wiki engine | GPL-2.0 | https://www.dokuwiki.org |
 | PHP (static build) | Runs DokuWiki; built with static-php-cli | PHP License v3.01 (plus the licenses of statically linked libraries) | https://www.php.net, https://github.com/crazywhalecc/static-php-cli |
+| World English Bible Updated | Offline Scripture text | Public domain | [eBible.org publisher notice](https://ebible.org/engwebu/copyright.htm) |
 | struct | Structured data for pages | GPL-2.0 | https://github.com/cosmocode/dokuwiki-plugin-struct |
 | sqlite | SQLite helper (needed by struct) | GPL-2.0 (listed on its DokuWiki extension page; the repository ships no license file) | https://github.com/cosmocode/sqlite |
 | bureaucracy | Forms | GPL-2.0 | https://github.com/splitbrain/dokuwiki-plugin-bureaucracy |
