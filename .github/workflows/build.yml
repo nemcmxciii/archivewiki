@@ -26,6 +26,10 @@ jobs:
         run: cargo test --locked
       - name: Test draft editor
         run: node --test scripts/test-editor-drafts.cjs
+      - name: Test WEB Bible reference lookup
+        run: |
+          python3 scripts/generate-bible-catalog.py --check
+          node --test scripts/test-bible-references.cjs
       - name: Check formatting
         run: rustfmt --edition 2021 --check src/archive.rs src/snapshot.rs
       - name: Run Clippy

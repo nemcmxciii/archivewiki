@@ -20,6 +20,7 @@ wiki works offline; online updates, extension downloads, and email delivery depe
 - [Local security](#private-local-address)
 - [Starter content](#starter-structure)
 - [Portfolio](#portfolio)
+- [WEB Bible study](#web-bible-study)
 - [Search](#search)
 - [Quick capture](#quick-capture)
 - [Theme](#theme-and-dark-mode)
@@ -182,8 +183,8 @@ access to your account.
 
 ## Starter structure
 On first run ArchiveWiki adds, only where nothing exists yet: a start page and sidebar; Journal, Genealogy, Portfolio
-(a unified profile with separate residential / employment / credential record pages) and Reference sections;
-page templates for Genealogy and Journal (new pages in those sections start from them); and a friendlier "page not found" message.
+(a unified profile with separate residential / employment / credential record pages), Reference, and WEB Bible sections;
+page templates for Genealogy, Journal, and Bible study notes; and a friendlier "page not found" message.
 ArchiveWiki refreshes starter pages that still match a previous built-in version. The
 [retired Genealogy chart page](#genealogy) is a documented migration exception. A future starter revision can add missing pages.
 
@@ -199,10 +200,19 @@ the local wiki and are not published online.
 When upgrading from an earlier layout (Inbox, People, Records, Field Manual), pages from the old layout are removed only if you never
 edited them; anything you changed stays where it is.
 
-The local WEB Bible includes the standard 66 books plus 15 Deuterocanonical books or sections from the public-domain
-WEB Updated 2024 edition. The Greek Esther and Daniel are provided as clearly labeled complete editions alongside the
-standard WEB versions. These chapter pages are added only when missing; existing pages and personal study notes are
-left untouched.
+## WEB Bible study
+
+Open **WEB Bible** from Home. The public-domain WEB Updated 2024 edition is available offline and includes the standard
+66 books plus 15 Deuterocanonical books or sections. Greek Esther and Greek Daniel are listed alongside the standard
+WEB editions.
+
+- Use **Go to passage** for a chapter (`John 3`), verse (`Jn 3:16`), or range within one chapter (`John 3:16–18`).
+  If you already have a chapter open, you can enter just a verse number or range, such as `16–18`. You can also browse by book and chapter.
+- Choose **Study this chapter** or **Study this passage** to open the note for the current chapter, verse, or range. The note links back to the
+  passage and provides sections for observations, questions, reflection, and related passages. Selecting the same
+  reference again opens the same note. Use **Save** to keep your writing in the wiki.
+- Browse saved notes from **Bible Study Notes**. Add topic tags after `bible-study` in a note to organize studies by
+  subject. If you want structured fields and filters, follow the optional **Set up the study fields** instructions.
 
 ## Search
 **View → Search Archive** (⌘K) jumps to the wiki's search box (or to the search page if the current page has none). Search stays inside the app:
@@ -273,6 +283,8 @@ cargo clippy --locked --all-targets -- -D warnings
 bash scripts/test-router.sh
 bash scripts/test-drafts.sh
 node --test scripts/test-editor-drafts.cjs
+node --test scripts/test-bible-references.cjs
+python3 scripts/generate-bible-catalog.py --check
 resources/php -l src/router.php
 bash scripts/bundle.sh
 ```
