@@ -1,0 +1,212 @@
+(function (profileName, storageKey) {
+  function paragraph(text) {
+    var element = document.createElement("p");
+    element.textContent = text;
+    element.lang = "en";
+    return element;
+  }
+
+  function details(label, ...content) {
+    var group = document.createElement("details");
+    var summary = document.createElement("summary");
+    summary.textContent = label;
+    summary.lang = "en";
+    group.append(summary, ...content);
+    return group;
+  }
+
+  function fieldset(label, ...content) {
+    var group = document.createElement("fieldset");
+    var legend = document.createElement("legend");
+    legend.textContent = label;
+    legend.lang = "en";
+    group.append(legend, ...content);
+    return group;
+  }
+
+  function start(title) {
+    var main = document.createElement("main");
+    main.className = "archivewiki-setup";
+    var heading = document.createElement("h1");
+    heading.textContent = title;
+    heading.lang = "en";
+    heading.tabIndex = -1;
+    main.appendChild(heading);
+    return main;
+  }
+
+  function readState() {
+    try { return sessionStorage.getItem(storageKey); } catch (_) { return null; }
+  }
+
+  function writeState(state) {
+    try { sessionStorage.setItem(storageKey, state); } catch (_) {}
+  }
+
+  if (location.pathname.endsWith("/doku.php")) {
+    if (readState() !== "first-note") return;
+    var login = document.getElementById("dw__login");
+    if (login) {
+      login.before(paragraph("Sign in with the wiki account you just created. Home will offer to start your first note."));
+      return;
+    }
+    var quickNote = document.querySelector(".wrap_aw-home-action a[href*='action_new_note']");
+    if (quickNote) {
+      quickNote.textContent = "Write your first note";
+      quickNote.closest(".wrap_aw-home-actions").before(paragraph("Your wiki is ready. Start with a short note. You can organize it later."));
+      quickNote.addEventListener("click", function () {
+        try { sessionStorage.removeItem(storageKey); } catch (_) {}
+      });
+    }
+    return;
+  }
+  if (!location.pathname.endsWith("/install.php")) return;
+
+  var form = document.querySelector('form[method="post"]');
+  if (!form) {
+    var finished = document.querySelector('a[href="doku.php?id=wiki:welcome"]');
+    if (!finished || finished.closest("div").querySelector(":scope > ul")) return;
+    var complete = start("Your wiki is ready");
+    var signIn = readState() !== "open";
+    var next = document.createElement("a");
+    next.className = "archivewiki-setup-action";
+    next.href = signIn ? "/doku.php?id=start&do=login" : "/doku.php?id=start";
+    next.textContent = signIn ? "Sign in to ArchiveWiki" : "Open ArchiveWiki";
+    next.addEventListener("click", function () { writeState("first-note"); });
+    complete.append(paragraph(signIn ? "Use the account you just created, then write your first note from Home." : "Open Home to write your first note."), next);
+    document.title = "Your wiki is ready · ArchiveWiki";
+    document.body.replaceChildren(complete);
+    complete.firstChild.focus();
+    return;
+  }
+
+  var title = form.querySelector("#title");
+  var accountIds = ["superuser", "fullname", "email", "password", "confirm"];
+  var accountFields = accountIds.map(function (id) { return form.querySelector("#" + id); });
+  var acl = form.querySelector("#acl");
+  var policy = form.querySelector("#policy");
+  var registration = form.querySelector("#allowreg");
+  var reporting = form.querySelector("#pop");
+  var license = form.querySelector('input[name="d[license]"]');
+  var submit = form.querySelector('button[name="submit"]');
+  var hiddenInputs = Array.from(form.querySelectorAll('input[type="hidden"]'));
+  var knownFields = [title, ...accountFields, acl, policy, registration, reporting, license, submit];
+  if (!knownFields.every(Boolean)) return;
+
+  var errors = form.parentElement.querySelector(":scope > ul");
+  if (!errors) {
+    policy.value = "2";
+    reporting.checked = false;
+  }
+
+  var setup = start(profileName ? "Set up " + profileName : "Set up ArchiveWiki");
+  setup.appendChild(paragraph("Your wiki is stored on this Mac. Set up an account, then choose who can use it."));
+  var account = fieldset("1 of 2 · Wiki account", paragraph("Use a separate wiki username and password. The email is kept in your wiki and can be used for password reset if you set up mail delivery."));
+  if (profileName && profileName !== "0") {
+    title.value = profileName;
+    title.type = "hidden";
+    account.appendChild(title);
+  } else {
+    title.required = true;
+    if (profileName && !title.value) title.value = profileName;
+    account.appendChild(title.closest("label"));
+  }
+  var accountLabels = ["Wiki username", "Name shown in the wiki", "Email address", "Wiki password", "Confirm wiki password"];
+  var autocomplete = ["username", "name", "email", "new-password", "new-password"];
+  var credentials = document.createElement("div");
+  accountFields.forEach(function (input, index) {
+    var label = form.querySelector('label[for="' + input.id + '"]');
+    if (index === 2) input.type = "email";
+    input.required = true;
+    input.autocomplete = autocomplete[index];
+    if (document.documentElement.lang === "en") label.textContent = accountLabels[index];
+    credentials.append(label, input);
+  });
+  account.append(credentials, details("Account options", acl.closest("label"),
+    paragraph("Turning off wiki accounts lets anyone using ArchiveWiki on this Mac read or change pages.")));
+
+  var privacyLabel = form.querySelector('label[for="policy"]');
+  if (document.documentElement.lang === "en") {
+    privacyLabel.textContent = "Who can use this wiki?";
+    policy.options[0].text = "Anyone can read or edit";
+    policy.options[1].text = "Anyone can read. Sign in to edit.";
+    policy.options[2].text = "Sign in to read or edit (recommended)";
+    acl.closest("label").lastChild.textContent = " Require wiki accounts";
+  }
+  var privacyHelp = paragraph("These choices apply to people using ArchiveWiki on this Mac.");
+  privacyHelp.id = "archivewiki-setup-privacy-help";
+  policy.setAttribute("aria-describedby", privacyHelp.id);
+  var privacy = fieldset("2 of 2 · Access", privacyLabel, policy, privacyHelp);
+  privacy.appendChild(details("Advanced options", registration.closest("label"), license.closest("fieldset"), reporting.closest("fieldset")));
+  // DokuWiki falls back to checked when a failed submission omits the reporting field.
+  var reportingOff = document.createElement("input");
+  reportingOff.type = "hidden";
+  reportingOff.name = reporting.name;
+  reportingOff.value = "0";
+  var back = document.createElement("button");
+  back.type = "button";
+  back.textContent = "Back to account";
+  var actions = document.createElement("div");
+  actions.className = "archivewiki-setup-actions";
+  actions.append(back, submit);
+  form.replaceChildren(...hiddenInputs, reportingOff, account, privacy, actions);
+  form.noValidate = true;
+  if (errors) {
+    var errorHeading = document.createElement("h2");
+    errorHeading.textContent = "Check your setup details";
+    errorHeading.tabIndex = -1;
+    setup.append(errorHeading, errors);
+  }
+  var languages = document.querySelector('select[name="l"]');
+  var oldHelp = document.querySelector('a[href*="web_access_security"]');
+  setup.appendChild(form);
+  if (languages && oldHelp) {
+    languages.setAttribute("aria-label", languages.form.textContent.split(":")[0].trim());
+    languages.removeAttribute("onchange");
+    setup.appendChild(details("Installer language and help", languages.form, oldHelp.parentElement));
+  }
+  document.title = "Set up ArchiveWiki";
+  document.body.replaceChildren(setup);
+
+  function updateAcl() {
+    credentials.hidden = !acl.checked;
+    accountFields.forEach(function (input) { input.disabled = !acl.checked; });
+    policy.disabled = !acl.checked;
+    registration.disabled = !acl.checked;
+    privacyHelp.textContent = acl.checked
+      ? "These choices apply to people using ArchiveWiki on this Mac."
+      : "With wiki accounts turned off, anyone using ArchiveWiki on this Mac can read or change pages.";
+  }
+  function showAccount(show, focus) {
+    account.hidden = !show;
+    privacy.hidden = show;
+    back.hidden = show;
+    submit.textContent = show ? "Next: Review access" : "Create wiki";
+    if (focus) {
+      var legend = (show ? account : privacy).firstChild;
+      legend.tabIndex = -1;
+      legend.focus();
+    }
+  }
+  acl.addEventListener("change", updateAcl);
+  back.addEventListener("click", function () { showAccount(true, true); });
+  form.addEventListener("submit", function (event) {
+    var password = accountFields[3];
+    var confirmation = accountFields[4];
+    confirmation.setCustomValidity(password.value !== confirmation.value ? "Enter the same password in both fields." : "");
+    var invalid = [title, ...accountFields].find(function (input) { return input.willValidate && !input.validity.valid; });
+    if (invalid) {
+      event.preventDefault();
+      showAccount(true, false);
+      invalid.reportValidity();
+    } else if (privacy.hidden) {
+      event.preventDefault();
+      showAccount(false, true);
+    } else {
+      writeState(!acl.checked || policy.value === "0" ? "open" : "sign-in");
+    }
+  });
+  updateAcl();
+  showAccount(true, false);
+  (errors ? setup.querySelector("h2") : setup.firstChild).focus();
+})

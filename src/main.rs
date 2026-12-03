@@ -57,7 +57,7 @@ const FAVICON_ICO: &[u8] = include_bytes!("../assets/branding/favicon.ico");
 const TOUCH_ICON_PNG: &[u8] = include_bytes!("../assets/branding/apple-touch-icon.png");
 // logo.png is a wide DOS-style mark and bitmap wordmark. DokuWiki draws it at 64px high, keeping its title
 // text only for screen readers.
-const BRANDING_VERSION: u32 = 24;
+const BRANDING_VERSION: u32 = 25;
 const LOGO_DARK_PNG: &[u8] = include_bytes!("../assets/branding/logo_dark.png");
 const PREVIOUS_LOGO_SHA256: &[&str] = &[
     "0018e3aeef489f5bae0c499ea872c7a448c0988f9e5d66c1a26dadbdb1cf8f10",
@@ -83,8 +83,9 @@ const PREVIOUS_TOUCH_ICON_SHA256: &[&str] = &[
 ];
 const TERMINAL_PALETTE_CSS: &str = include_str!("terminal-palette.css");
 const THEME_CSS: &str = concat!(include_str!("terminal-palette.css"), include_str!("theme.css"));
+const GUIDED_SETUP: &str = include_str!("setup.js");
 // Exact shipped styles are retained for migration so customized rules can stay in userstyle.css.
-const LEGACY_GRAPHICAL_THEME_CSS: &str = include_str!("theme-legacy.css");
+const LEGACY_THEME_CSS: &str = include_str!("theme-legacy.css");
 const THEME_SNAPSHOT_SEPARATOR: &str = "/* ArchiveWiki migration snapshot separator */\n";
 const SETUP_CSS: &str = r#"
 @media screen {
@@ -144,7 +145,7 @@ body, #dokuwiki__site, input, button, select, textarea {
 "#;
 const BRANDING_CSS: &str = "\n/* ArchiveWiki branding v2: the logo image includes the wordmark */\n#dokuwiki__header .logo img { height: 64px; width: auto; }\n#dokuwiki__header .logo span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }\n";
 const TERMINAL_BRANDING_CSS: &str = "\n/* ArchiveWiki branding v2: the logo image includes the wordmark */\n#dokuwiki__header .logo span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }\n";
-const APP_UI_SCRIPT: &str = r##"
+const APP_UI_SCRIPT: &str = concat!(r##"
 (function () {
   function installToolbar() {
     if (!document.body || document.getElementById("archivewiki-navigation-toolbar")) return;
@@ -214,9 +215,16 @@ const APP_UI_SCRIPT: &str = r##"
       </div>`;
 
     var buttons = shadow.querySelectorAll("button");
-    buttons[0].addEventListener("click", function () { history.back(); });
-    buttons[1].addEventListener("click", function () { history.forward(); });
-    buttons[2].addEventListener("click", function () { location.reload(); });
+    function leave(action) {
+      if (window.archivewikiAfterDraftSaved) {
+        window.archivewikiAfterDraftSaved(function (saved) { if (saved) action(); });
+      } else {
+        action();
+      }
+    }
+    buttons[0].addEventListener("click", function () { leave(function () { history.back(); }); });
+    buttons[1].addEventListener("click", function () { leave(function () { history.forward(); }); });
+    buttons[2].addEventListener("click", function () { leave(function () { location.reload(); }); });
     buttons[3].addEventListener("click", function () { location.href = "archivewiki://startup/menu"; });
     document.body.insertBefore(host, document.body.firstChild);
     new ResizeObserver(function () {
@@ -473,7 +481,7 @@ const APP_UI_SCRIPT: &str = r##"
     heading.id = "archivewiki-journal-prompts-title";
     heading.textContent = "Journal prompts";
     var description = document.createElement("p");
-    description.textContent = "Choose a short prompt to open today's entry with the prompt at the top. Add your own prompts whenever you like.";
+    description.textContent = "Add a prompt after any writing in today's entry. You can start writing right below it.";
 
     var picker = document.createElement("div");
     picker.className = "aw-dos-prompt-picker";
@@ -662,13 +670,17 @@ const APP_UI_SCRIPT: &str = r##"
     }
     if (!pending || pending.pageId !== pageId || typeof pending.text !== "string") return;
     var editor = document.getElementById("wiki__text");
-    if (!editor) return;
+    if (!editor || editor.readOnly) return;
     try {
       window.sessionStorage.removeItem(pendingJournalPromptKey);
     } catch (_) {}
-    var insertion = "Prompt: " + pending.text + "\n\n";
-    if (editor.value.indexOf(insertion.trim()) < 0) {
-      editor.value = editor.value.trim() ? editor.value.replace(/\s*$/, "\n\n") + insertion : insertion;
+    var promptLine = "Prompt: " + pending.text;
+    if (!editor.value.split("\n").includes(promptLine)) {
+      var separator = "";
+      if (editor.value && !editor.value.endsWith("\n\n")) {
+        separator = editor.value.endsWith("\n") ? "\n" : "\n\n";
+      }
+      editor.value += separator + promptLine + "\n\n";
       editor.dispatchEvent(new Event("input", { bubbles: true }));
       editor.dispatchEvent(new Event("change", { bubbles: true }));
     }
@@ -699,12 +711,58 @@ const APP_UI_SCRIPT: &str = r##"
   function enableIndexKeys() {
     var index = document.querySelector("#dokuwiki__aside");
     if (!index) return;
+    var heading = index.querySelector("h3.toggle");
+    var content = index.querySelector("div.content");
+    if (heading && content) {
+      // Replace the legacy click-only heading before DokuWiki initializes its toggle.
+      var toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "aw-archive-index-toggle";
+      toggle.textContent = "Archive index";
+      content.id = "archivewiki-index-content";
+      toggle.setAttribute("aria-controls", content.id);
+      index.setAttribute("aria-label", "Archive index");
+      heading.replaceWith(toggle);
+
+      var narrow = window.matchMedia("(max-width: 800px)");
+      var openOnNarrowScreen = false;
+      function updateIndex() {
+        var open = !narrow.matches || openOnNarrowScreen;
+        if (!open && content.contains(document.activeElement)) toggle.focus();
+        content.hidden = !open;
+        toggle.setAttribute("aria-expanded", String(open));
+      }
+      toggle.addEventListener("click", function () {
+        openOnNarrowScreen = !openOnNarrowScreen;
+        updateIndex();
+      });
+      narrow.addEventListener("change", function () {
+        if (narrow.matches && content.contains(document.activeElement)) openOnNarrowScreen = true;
+        updateIndex();
+      });
+      updateIndex();
+    }
+
     var pageId = (window.JSINFO && window.JSINFO.id) || currentPageId();
     var current = index.querySelector(".curid a");
     if (!current && pageId) {
-      current = Array.from(index.querySelectorAll("a[data-wiki-id]")).find(function (link) {
+      var wikiLinks = Array.from(index.querySelectorAll("a[data-wiki-id]"));
+      current = wikiLinks.find(function (link) {
         return link.getAttribute("data-wiki-id") === pageId;
       });
+      if (!current) {
+        var section = null;
+        var sectionDepth = 0;
+        wikiLinks.forEach(function (link) {
+          var linkId = link.getAttribute("data-wiki-id");
+          if (!linkId.endsWith(":start")) return;
+          var namespace = linkId.slice(0, -"start".length);
+          if (namespace.length <= sectionDepth || !pageId.startsWith(namespace)) return;
+          section = link;
+          sectionDepth = namespace.length;
+        });
+        if (section) section.setAttribute("aria-current", "location");
+      }
     }
     if (current) current.setAttribute("aria-current", "page");
     index.addEventListener("keydown", function (event) {
@@ -727,6 +785,31 @@ const APP_UI_SCRIPT: &str = r##"
     });
   }
 
+  function enablePageContents() {
+    var existing = document.getElementById("dw__toc");
+    if (!existing || !existing.querySelector(":scope > h3.toggle")) return;
+    var content = existing.querySelector(":scope > div");
+    if (!content) return;
+    var contents = document.createElement("details");
+    contents.id = existing.id;
+    contents.className = existing.className;
+    var summary = document.createElement("summary");
+    summary.textContent = "On this page";
+    contents.append(summary, content);
+    existing.replaceWith(contents);
+  }
+
+  function labelArchiveSearch() {
+    var input = document.getElementById("qsearch__in");
+    if (!input || input.labels.length || input.hasAttribute("aria-label") ||
+        input.hasAttribute("aria-labelledby")) return;
+    var label = document.createElement("label");
+    label.className = "aw-archive-search-label";
+    label.htmlFor = input.id;
+    label.textContent = "Search the archive";
+    input.before(label);
+  }
+
   function initializeAppUi() {
     if (document.body.classList.contains("aw-dos-startup")) return;
     if (window.location.pathname.endsWith("/install.php")) {
@@ -734,10 +817,18 @@ const APP_UI_SCRIPT: &str = r##"
       setupStyle.textContent = __ARCHIVEWIKI_SETUP_CSS__;
       document.head.appendChild(setupStyle);
     }
+    __ARCHIVEWIKI_GUIDED_SETUP__
     installToolbar();
     if (!window.location.pathname.endsWith("/doku.php")) return;
     enableIndexKeys();
-    applyPendingJournalPrompt();
+    enablePageContents();
+    labelArchiveSearch();
+    if (typeof window.jQuery === "function") {
+      // Run after DokuWiki has initialized the editor and its selection.
+      window.jQuery(applyPendingJournalPrompt);
+    } else {
+      applyPendingJournalPrompt();
+    }
     initializeRecentPages();
   }
 
@@ -747,7 +838,7 @@ const APP_UI_SCRIPT: &str = r##"
     initializeAppUi();
   }
 })();
-"##;
+"##, include_str!("editor-ui.js"));
 const SEARCH_ARCHIVE_SCRIPT: &str = "(function(){var e=document.getElementById('qsearch__in');if(e){e.focus();e.select();}else if(location.pathname.indexOf('install.php')<0){location.href='/doku.php?do=search';}})();";
 const FOCUS_NEW_PAGE_SCRIPT: &str = "(function(){var e=document.getElementById('archivewiki-new-page-title');if(e){e.scrollIntoView({block:'center'});e.focus();}})();";
 const STARTUP_HTML: &str = r##"<!doctype html>
@@ -781,8 +872,8 @@ const STARTUP_HTML: &str = r##"<!doctype html>
   .aw-dos-titlebar { border-bottom: 1px solid var(--aw-terminal-line); font-weight: bold; }
   .aw-dos-note { border-top: 1px solid var(--aw-terminal-line); }
   .aw-dos-panel { display: grid; grid-template-columns: minmax(14rem, 1fr) minmax(0, 1fr); }
-  .aw-dos-menu { padding: .8rem; }
-  .aw-dos-detail { border-left: 1px solid var(--aw-terminal-line); padding: 1rem; }
+  .aw-dos-menu { grid-area: 1 / 1; padding: .8rem; }
+  .aw-dos-detail { grid-area: 1 / 2; border-left: 1px solid var(--aw-terminal-line); padding: 1rem; }
   .aw-dos-heading { margin: 0 0 .5rem; font-size: 1rem; }
   .aw-dos-detail p { margin: 0 0 .8rem; }
   .aw-dos-help, .aw-dos-note { color: var(--aw-terminal-muted); }
@@ -806,7 +897,8 @@ const STARTUP_HTML: &str = r##"<!doctype html>
   @media (max-width: 35rem) {
     body.aw-dos-startup { padding: .65rem; }
     .aw-dos-panel { grid-template-columns: minmax(0, 1fr); }
-    .aw-dos-detail { border-left: 0; border-top: 1px solid var(--aw-terminal-line); }
+    .aw-dos-detail { grid-area: 1 / 1; border-left: 0; border-bottom: 1px solid var(--aw-terminal-line); }
+    .aw-dos-menu { grid-area: 2 / 1; }
     .aw-dos-titlebar, .aw-dos-note { padding-inline: .65rem; }
   }
 </style>
@@ -815,18 +907,18 @@ const STARTUP_HTML: &str = r##"<!doctype html>
 <main class="aw-dos-window">
   <div class="aw-dos-titlebar"><span>ARCHIVEWIKI</span><span>STARTUP MENU</span></div>
   <div class="aw-dos-panel">
+    <section class="aw-dos-detail" aria-labelledby="aw-startup-welcome">
+      <h1 class="aw-dos-heading" id="aw-startup-welcome">Welcome to ArchiveWiki</h1>
+      <p>__STARTUP_INTRO__</p>
+      <p class="aw-dos-help" id="aw-startup-help" aria-hidden="true"></p>
+    </section>
     <nav class="aw-dos-menu" aria-label="Wiki actions">
       <h2 class="aw-dos-heading">WIKI ACTIONS</h2>
       __STARTUP_ACTIONS__
     </nav>
-    <section class="aw-dos-detail" aria-labelledby="aw-startup-welcome">
-      <h1 class="aw-dos-heading" id="aw-startup-welcome">Welcome to ArchiveWiki</h1>
-      <p>__STARTUP_INTRO__</p>
-      <p class="aw-dos-help" id="aw-startup-help"></p>
-    </section>
   </div>
   <footer class="aw-dos-note">
-    <span>↑↓ Move &nbsp; Enter Open</span>
+    <span>Tab to actions &nbsp; ↑↓ Move &nbsp; Enter Open</span>
     <a class="aw-dos-quit" href="archivewiki://startup/quit">Quit ArchiveWiki</a>
   </footer>
 </main>
@@ -840,20 +932,24 @@ const STARTUP_HTML: &str = r##"<!doctype html>
       selected.removeAttribute("data-selected");
     });
     link.setAttribute("data-selected", "");
-    help.textContent = link.dataset.help;
+    help.textContent = document.getElementById(link.getAttribute("aria-describedby")).textContent;
   }
   var primary = menu.querySelector("[data-selected]");
-  if (primary) {
-    select(primary);
-    if (document.activeElement === document.body) primary.focus({ preventScroll: true });
-  }
+  if (primary) select(primary);
   menu.addEventListener("focusin", function (event) {
     if (links.includes(event.target)) select(event.target);
   });
-  menu.addEventListener("keydown", function (event) {
+  document.addEventListener("keydown", function (event) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     var position = links.indexOf(event.target);
-    if (position < 0) return;
+    if (position < 0) {
+      if (event.target === document.body && primary &&
+          (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        event.preventDefault();
+        primary.focus();
+      }
+      return;
+    }
     var target;
     switch (event.key) {
       case "ArrowUp": target = Math.max(position - 1, 0); break;
@@ -886,12 +982,12 @@ fn append_startup_action(
     help: &str,
     primary: bool,
 ) {
-    let selection = if primary { " data-selected autofocus" } else { "" };
+    let selection = if primary { " data-selected" } else { "" };
+    let action = escape_startup_html(action);
     actions.push(format!(
-        "<a{selection} href=\"archivewiki://startup/{}\" data-help=\"{}\">{}</a>",
-        escape_startup_html(action),
-        escape_startup_html(help),
+        "<a{selection} href=\"archivewiki://startup/{action}\" aria-describedby=\"aw-startup-help-{action}\">{}</a><span id=\"aw-startup-help-{action}\" hidden>{}</span>",
         escape_startup_html(label),
+        escape_startup_html(help),
     ));
 }
 
@@ -1032,7 +1128,7 @@ const BROKEN_JOURNAL_BUTTON_CARDS_CSS: &str = r#"
 "#;
 
 fn previous_graphical_theme() -> &'static str {
-    LEGACY_GRAPHICAL_THEME_CSS.split(THEME_SNAPSHOT_SEPARATOR).next().unwrap_or("")
+    LEGACY_THEME_CSS.split(THEME_SNAPSHOT_SEPARATOR).next().unwrap_or("")
 }
 
 fn legacy_theme_css_v11() -> String {
@@ -1078,7 +1174,7 @@ fn update_theme_css(existing: &str) -> String {
         .replace(BROKEN_JOURNAL_BUTTON_CARDS_CSS, "")
         .replace(HOME_ACTION_CARDS_CSS, "")
         .replace(THEME_CSS, "");
-    for shipped_theme in LEGACY_GRAPHICAL_THEME_CSS.split(THEME_SNAPSHOT_SEPARATOR) {
+    for shipped_theme in LEGACY_THEME_CSS.split(THEME_SNAPSHOT_SEPARATOR) {
         user_css = user_css.replace(shipped_theme, "");
     }
     format!("{THEME_CSS}\n{}", user_css.trim_start_matches('\n'))
@@ -3747,6 +3843,8 @@ fn release_asset_sha256_from_json(body: &str, asset_name: &str) -> Result<String
 #[derive(Debug)]
 enum UserEvent {
     Menu(MenuEvent),
+    CloseWindow,
+    DraftCheck { ticket: u64, saved: bool },
     StartupAction(String),
     StartupProfileSelected(Result<Option<WikiProfile>, String>),
     StartupWikiCreated(Result<WikiProfile, String>),
@@ -3817,6 +3915,8 @@ impl Layout {
         let support = dirs::data_dir()
             .ok_or_else(|| anyhow!("Cannot locate ~/Library/Application Support"))?
             .join(APP_NAME);
+        #[cfg(debug_assertions)]
+        let support = std::env::var_os("DWA_TEST_SUPPORT").map_or(support, PathBuf::from);
         fs::create_dir_all(&support)?;
         let profile = active_wiki_profile(&support)?;
         let profile_root = profile.root.clone();
@@ -5823,6 +5923,21 @@ fn app_path<'a>(origin: &str, url: &'a str) -> Option<&'a str> {
         .filter(|rest| rest.is_empty() || rest.starts_with('/') || rest.starts_with('?') || rest.starts_with('#'))
 }
 
+fn is_wiki_document(origin: &str, url: &str) -> bool {
+    app_path(origin, url).is_some_and(|path| path.split(['?', '#']).next() == Some("/doku.php"))
+}
+
+fn leaves_editor(event: &UserEvent) -> bool {
+    match event {
+        UserEvent::CloseWindow | UserEvent::QuitApp | UserEvent::QuickNote | UserEvent::TodayJournal => true,
+        UserEvent::StartupAction(action) => action == "menu" || action == "quit",
+        UserEvent::Menu(event) => matches!(event.id.0.as_str(),
+            "quit" | "startupmenu" | "home" | "back" | "forward" | "reload" |
+            "newwiki" | "importwiki" | "switchwiki" | "restore"),
+        _ => false,
+    }
+}
+
 fn unique_path(p: PathBuf) -> PathBuf {
     if !p.exists() {
         return p;
@@ -6002,6 +6117,13 @@ fn appearance_mode(l: &Layout) -> String {
     }
 }
 
+const PAGE_SIZES: [u16; 5] = [100, 125, 150, 175, 200];
+
+fn parse_page_size(value: &str) -> Option<u16> {
+    let percent = value.trim().parse().ok()?;
+    PAGE_SIZES.contains(&percent).then_some(percent)
+}
+
 /// Runs at the start of every page: applies the saved appearance for page styling.
 fn appearance_script(default_mode: &str) -> String {
     format!(
@@ -6012,12 +6134,20 @@ fn appearance_script(default_mode: &str) -> String {
 }
 
 fn app_ui_script(l: &Layout) -> String {
-    let setup_css = format!("{TERMINAL_PALETTE_CSS}\n{SETUP_CSS}");
+    let setup_css = format!("{TERMINAL_PALETTE_CSS}\n{SETUP_CSS}\n{}", include_str!("setup.css"));
+    let setup_name = if l.profile_id == DEFAULT_WIKI_ID { "" } else { &l.profile_name };
+    let setup = format!(
+        "{}({}, {});",
+        GUIDED_SETUP.trim(),
+        serde_json::Value::String(setup_name.to_owned()),
+        serde_json::Value::String(format!("archivewiki.setup.{}", l.profile_id)),
+    );
     APP_UI_SCRIPT
         .replace("__ARCHIVEWIKI_SETUP_CSS__", &serde_json::Value::String(setup_css).to_string())
         .replace("archivewiki.recent-pages", &recent_pages_storage_key(&l.profile_id))
         .replace("archivewiki.journal-prompts", &journal_prompts_storage_key(&l.profile_id))
         .replace("archivewiki.pending-journal-prompt", &pending_journal_prompt_storage_key(&l.profile_id))
+        .replace("__ARCHIVEWIKI_GUIDED_SETUP__", &setup)
 }
 
 fn recent_pages_storage_key(profile_id: &str) -> String {
@@ -6570,6 +6700,7 @@ struct MenuState {
     require: CheckMenuItem,
     idle: Vec<(u32, CheckMenuItem)>,
     appearance: Vec<(&'static str, CheckMenuItem)>,
+    page_size: Vec<(u16, CheckMenuItem)>,
     hotkey: CheckMenuItem,
 }
 
@@ -6579,6 +6710,7 @@ fn build_menu(
     lock_on: bool,
     idle_minutes: u32,
     appearance: &str,
+    page_size: u16,
     hotkey_on: bool,
 ) -> Result<(Menu, CheckMenuItem, CheckMenuItem, MenuState)> {
     let acc = |m: Modifiers, c: Code| Some(Accelerator::new(m, c));
@@ -6599,7 +6731,7 @@ fn build_menu(
         &PredefinedMenuItem::hide_others(None),
         &PredefinedMenuItem::show_all(None),
         &PredefinedMenuItem::separator(),
-        &PredefinedMenuItem::quit(None),
+        &MenuItem::with_id("quit", "Quit ArchiveWiki", true, acc(Modifiers::META, Code::KeyQ)),
     ])?;
 
     let hotkey_item = CheckMenuItem::with_id("hotkey", "Global Shortcut ⌃⌥⌘N for New Note", true, hotkey_on, None);
@@ -6676,6 +6808,20 @@ fn build_menu(
     }
 
     let view = Submenu::new("View", true);
+    let page_size_menu = Submenu::new("Page Size", true);
+    let mut page_size_items = Vec::new();
+    for percent in PAGE_SIZES {
+        let accelerator = (percent == 100).then(|| Accelerator::new(Modifiers::META, Code::Digit0));
+        let item = CheckMenuItem::with_id(
+            format!("page_size_{percent}"),
+            format!("{percent}%"),
+            true,
+            percent == page_size,
+            accelerator,
+        );
+        page_size_menu.append(&item)?;
+        page_size_items.push((percent, item));
+    }
     view.append_items(&[
         &MenuItem::with_id("search", "Search Archive", true, acc(Modifiers::META, Code::KeyK)),
         &MenuItem::with_id("startupmenu", "Startup Menu", true, None),
@@ -6685,6 +6831,7 @@ fn build_menu(
         &MenuItem::with_id("reload", "Reload", true, acc(Modifiers::META, Code::KeyR)),
         &PredefinedMenuItem::separator(),
         &appearance_menu,
+        &page_size_menu,
         &PredefinedMenuItem::fullscreen(None),
     ])?;
 
@@ -6692,7 +6839,13 @@ fn build_menu(
     window.append_items(&[&PredefinedMenuItem::minimize(None), &PredefinedMenuItem::maximize(None)])?;
 
     menu.append_items(&[&app, &file, &edit, &view, &window])?;
-    Ok((menu, auto_item, backup_item, MenuState { require: lock_require, idle: idle_items, appearance: appearance_items, hotkey: hotkey_item }))
+    Ok((menu, auto_item, backup_item, MenuState {
+        require: lock_require,
+        idle: idle_items,
+        appearance: appearance_items,
+        page_size: page_size_items,
+        hotkey: hotkey_item,
+    }))
 }
 
 // ---------------------------------------------------------------- main
@@ -6751,12 +6904,17 @@ fn run() -> Result<()> {
     if lock_on {
         LOCKED.store(true, Ordering::SeqCst); // start locked: the window stays hidden until you authenticate
     }
+    let page_size_path = layout.support.join("page-size");
+    let page_size = fs::read_to_string(&page_size_path).ok()
+        .and_then(|value| parse_page_size(&value))
+        .unwrap_or(100);
     let (menu, auto_item, backup_item, lock_items) = build_menu(
         auto_check_enabled(&layout),
         auto_backup_enabled(&layout),
         lock_on,
         lock_idle_minutes(&layout),
         &appearance_mode(&layout),
+        page_size,
         hotkey_enabled(&layout),
     )?;
 
@@ -6769,13 +6927,26 @@ fn run() -> Result<()> {
 
     let nav_origin = origin.clone();
     let popup_origin = origin.clone();
+    let draft_origin = origin.clone();
+    let draft_proxy = update_proxy.clone();
     let startup_page = Arc::new(AtomicBool::new(!open_selected));
     let navigation_startup_page = startup_page.clone();
     let welcome_html = startup_html(&startup_profile, &startup_profiles);
     let appearance_script = appearance_script(&appearance_mode(&layout));
-    let initialization_script = format!("{appearance_script}{}", app_ui_script(&layout));
+    let initialization_script = format!("{appearance_script}\n{}\n{}", include_str!("drafts.js"), app_ui_script(&layout));
     let webview_builder = WebViewBuilder::new()
         .with_initialization_script(&initialization_script)
+        .with_ipc_handler(move |message| {
+            let uri = message.uri().to_string();
+            if !is_wiki_document(&draft_origin, &uri) {
+                return;
+            }
+            if let Some((ticket, status)) = message.body().strip_prefix("draft:").and_then(|body| body.split_once(':')) {
+                if let Ok(ticket) = ticket.parse() {
+                    let _ = draft_proxy.send_event(UserEvent::DraftCheck { ticket, saved: status == "saved" });
+                }
+            }
+        })
         .with_navigation_handler(move |u: String| {
             if let Some(action) = startup_action(&u, navigation_startup_page.load(Ordering::SeqCst)) {
                 let _ = action_proxy.send_event(UserEvent::StartupAction(action.to_owned()));
@@ -6819,10 +6990,54 @@ fn run() -> Result<()> {
     };
     let webview = webview_builder
         .build(&window)?;
+    if let Err(error) = webview.zoom(f64::from(page_size) / 100.0) {
+        eprintln!("Could not apply the saved page size: {error}");
+    }
 
+    let mut draft_ticket = 0u64;
+    let mut pending_leave = None;
     event_loop.run(move |event, _, control_flow| {
         let _ = (&window, &menu); // keep alive
         *control_flow = ControlFlow::Wait;
+        let event = match event {
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => Event::UserEvent(UserEvent::CloseWindow),
+            other => other,
+        };
+        let event = match event {
+            Event::UserEvent(UserEvent::DraftCheck { ticket, saved }) => {
+                if !pending_leave.as_ref().is_some_and(|(pending, _)| *pending == ticket) {
+                    return;
+                }
+                let (_, action) = pending_leave.take().expect("matched draft ticket");
+                if !saved && choose(
+                    "Your latest edit could not be confirmed as a saved draft. Keep editing to save the page or copy your text.",
+                    &["Leave Anyway", "Keep Editing"],
+                ).as_deref() != Some("Leave Anyway") {
+                    return;
+                }
+                Event::UserEvent(action)
+            }
+            Event::UserEvent(action) if leaves_editor(&action) && webview.url().ok().is_some_and(|url|
+                is_wiki_document(&origin, &url)) => {
+                if pending_leave.is_some() {
+                    return;
+                }
+                draft_ticket = draft_ticket.wrapping_add(1);
+                let ticket = draft_ticket;
+                pending_leave = Some((ticket, action));
+                let proxy = update_proxy.clone();
+                if webview.evaluate_script(&format!("window.archivewikiCheckDraft({ticket})")).is_err() {
+                    let _ = proxy.send_event(UserEvent::DraftCheck { ticket, saved: false });
+                } else {
+                    thread::spawn(move || {
+                        thread::sleep(Duration::from_secs(12));
+                        let _ = proxy.send_event(UserEvent::DraftCheck { ticket, saved: false });
+                    });
+                }
+                return;
+            }
+            other => other,
+        };
         match event {
             Event::NewEvents(StartCause::Init) => {
                 menu.init_for_nsapp();
@@ -6846,7 +7061,7 @@ fn run() -> Result<()> {
                     });
                 }
             }
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+            Event::UserEvent(UserEvent::CloseWindow) => {
                 server.stop();
                 *control_flow = ControlFlow::Exit;
             }
@@ -7068,6 +7283,10 @@ fn run() -> Result<()> {
                 }
             }
             Event::UserEvent(UserEvent::Menu(ev)) => match ev.id.0.as_str() {
+                "quit" => {
+                    server.stop();
+                    *control_flow = ControlFlow::Exit;
+                }
                 "startupmenu" => {
                     startup_page.store(true, Ordering::SeqCst);
                     if let Err(error) = webview.load_html(&welcome_html) {
@@ -7223,6 +7442,21 @@ fn run() -> Result<()> {
                         let _ = webview.evaluate_script(&format!("document.documentElement.setAttribute('data-aw-theme','{mode}');"));
                     }
                 }
+                id if id.starts_with("page_size_") => {
+                    if let Some(percent) = parse_page_size(&id["page_size_".len()..]) {
+                        match webview.zoom(f64::from(percent) / 100.0) {
+                            Ok(()) => {
+                                for (size, item) in &lock_items.page_size {
+                                    item.set_checked(*size == percent);
+                                }
+                                if let Err(error) = fs::write(&page_size_path, percent.to_string()) {
+                                    alert(&format!("ArchiveWiki couldn't remember the page size: {error}"));
+                                }
+                            }
+                            Err(error) => alert(&format!("ArchiveWiki couldn't change the page size: {error}")),
+                        }
+                    }
+                }
                 id if id.starts_with("idle") => {
                     if let Ok(mins) = id[4..].parse::<u32>() {
                         let _ = fs::write(layout.support.join("lock-idle"), mins.to_string());
@@ -7366,7 +7600,7 @@ mod tests {
             "box-sizing: border-box;\n    width: 20em;\n    max-width: 100%;",
             "width: min(20em, 100%);",
         );
-        let accumulated_themes = super::LEGACY_GRAPHICAL_THEME_CSS
+        let accumulated_themes = super::LEGACY_THEME_CSS
             .split(super::THEME_SNAPSHOT_SEPARATOR)
             .collect::<Vec<_>>()
             .join("\n");
@@ -7386,23 +7620,26 @@ mod tests {
         assert!(!updated.contains("--aw-dos-blue"));
         assert!(!updated.contains("ArchiveWiki home action cards"));
         assert_eq!(super::update_theme_css(&updated), updated);
-        assert!(updated.contains("#dw__toc {\n  display: none !important;"));
+        assert!(!updated.contains("#dw__toc {\n  display: none !important;"));
+        assert!(updated.contains("details#dw__toc {"));
     }
 
     #[test]
-    fn branding_upgrade_installs_toc_visibility_rule_for_existing_wikis() {
+    fn branding_upgrade_keeps_user_css_and_restores_optional_contents() {
         let support = std::env::temp_dir().join(format!("archivewiki-branding-toc-{}", super::random_token()));
         let wiki = support.join("wiki");
         std::fs::create_dir_all(wiki.join("conf")).unwrap();
-        std::fs::write(wiki.join("conf/userstyle.css"), "/* Keep this user style. */\n").unwrap();
-        std::fs::write(wiki.join(".archivewiki-branding"), "22").unwrap();
+        let old_theme = super::LEGACY_THEME_CSS.split(super::THEME_SNAPSHOT_SEPARATOR).last().unwrap();
+        std::fs::write(wiki.join("conf/userstyle.css"), format!("{old_theme}\n/* Keep this user style. */\n")).unwrap();
+        std::fs::write(wiki.join(".archivewiki-branding"), "24").unwrap();
 
         super::install_branding(&wiki);
 
         let css = std::fs::read_to_string(wiki.join("conf/userstyle.css")).unwrap();
         assert!(css.contains("/* Keep this user style. */"));
-        assert!(css.contains("#dw__toc {\n  display: none !important;"));
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-branding")).unwrap(), "24");
+        assert!(!css.contains("#dw__toc {\n  display: none !important;"));
+        assert_eq!(css.matches("details#dw__toc {").count(), 1);
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-branding")).unwrap(), super::BRANDING_VERSION.to_string());
         let media = wiki.join("data/media/wiki");
         assert_eq!(std::fs::read(media.join("logo.png")).unwrap(), super::LOGO_PNG);
         assert_eq!(std::fs::read(media.join("logo_dark.png")).unwrap(), super::LOGO_DARK_PNG);
@@ -7672,7 +7909,7 @@ mod tests {
         assert!(APP_UI_SCRIPT.contains("getElementById(\"wiki__text\")"));
         assert!(APP_UI_SCRIPT.contains("addForm.className = \"aw-dos-prompt-add\""));
         assert!(APP_UI_SCRIPT.contains("Add your own prompt"));
-        assert!(APP_UI_SCRIPT.contains("with the prompt at the top"));
+        assert!(APP_UI_SCRIPT.contains("Add a prompt after any writing in today's entry."));
         assert!(APP_UI_SCRIPT.contains("if (!window.location.pathname.endsWith(\"/doku.php\")) return;"));
         assert!(super::THEME_CSS.contains("#archivewiki-journal-prompts .aw-dos-prompt-add"));
         assert!(APP_UI_SCRIPT.contains("page.querySelector(\".wrap_aw-journal-actions\")"));
@@ -8117,7 +8354,10 @@ mod tests {
         let first_launch = startup_html(&default, std::slice::from_ref(&default));
         assert!(first_launch.contains("class=\"aw-dos-window\""));
         assert!(first_launch.contains("--aw-terminal-background: #101b13"));
-        assert!(first_launch.contains("data-selected autofocus"));
+        assert!(first_launch.contains("data-selected"));
+        assert!(!first_launch.contains("autofocus"));
+        assert!(first_launch.contains("aria-describedby=\"aw-startup-help-create\""));
+        assert!(first_launch.contains("id=\"aw-startup-help-create\" hidden"));
         assert!(first_launch.contains("case \"ArrowDown\":"));
         assert!(first_launch.contains(":root[data-aw-theme=\"dark\"]"));
         assert!(!first_launch.contains("__STARTUP_"));

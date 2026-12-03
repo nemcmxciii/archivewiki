@@ -76,7 +76,7 @@ When updating DokuWiki, refresh the lockfile, vendored tar, and `dependencies.sh
   little time. The context-aware screen offers **Create your first wiki** or **Import a backup** on first launch; afterwards it
   adapts to the local profiles to continue with the active wiki, open another, resume setup, create, or import. Opening a wiki
   prompts for sign-in only if its access policy requires it. Hosted DokuWiki sites are not supported.
-- The first setup opens DokuWiki's wizard. It creates an administrator account and lets you choose who can read and edit. After setup, ArchiveWiki removes `install.php` and applies offline-friendly defaults (no DokuWiki update check, plain `doku.php?id=` URLs). Home offers simple starting steps. **Wiki pages and media live in each profile's `wiki/data/` folder.**
+- First setup guides you through creating your administrator account and choosing who can read or edit. It uses the wiki name you already chose and offers a first note after setup and sign-in. After setup, ArchiveWiki removes `install.php` on the next launch and applies offline-friendly defaults (no DokuWiki update check, plain `doku.php?id=` URLs). **Wiki pages and media live in each profile's `wiki/data/` folder.**
 - **File → Manage Wikis** lets you create, import, switch, and rename wikis, or delete an inactive custom wiki. Deletion permanently removes that wiki's pages and settings, but keeps its existing backup archives in Documents. The built-in Default Wiki is protected, and you must switch away from a wiki before deleting it. Renaming also updates its backup folder. Only one wiki is open at a time; switching reopens the app, and each wiki has separate DokuWiki login sessions and recent pages.
 - The original wiki remains at `~/Library/Application Support/ArchiveWiki/wiki/`; additional profile data is stored under `~/Library/Application Support/ArchiveWiki/wikis/`. App-wide preferences and the PHP runtime are shared.
 - A bundled DokuWiki upgrade refreshes core files while retaining existing `data/` files. ArchiveWiki's branding and starter
@@ -96,15 +96,15 @@ When updating DokuWiki, refresh the lockfile, vendored tar, and `dependencies.sh
 
 ## Access and passwords
 
-DokuWiki requires an administrator account during setup, even if ordinary reading does not require a password. Its setup
-wizard offers three access policies:
+DokuWiki requires an administrator account during setup, even if ordinary reading does not require a password. Guided setup
+defaults to **Closed Wiki**. You can choose any of the three access policies:
 
 - **Open Wiki:** anyone using ArchiveWiki on this Mac can read, edit, and upload without signing in.
 - **Public Wiki:** anyone can read; registered users must sign in to edit or upload. This is the recommended option for
   password-free reading with protected editing.
 - **Closed Wiki:** only registered users can read, edit, and upload.
 
-Open Wiki also permits anonymous edits and uploads; use it only if that is intentional.
+Open Wiki also permits anonymous edits and uploads. Licensing, self-registration, and optional anonymous usage reporting are in the advanced setup settings. Usage reporting starts off.
 These policies control access inside DokuWiki; ArchiveWiki still listens only on this Mac, not on the local network or
 the public internet. Password-reset email links open in the default browser only while ArchiveWiki is running. Email
 delivery itself depends on the wiki's mail configuration.
@@ -213,13 +213,15 @@ window, even while the app lock is on.
 - The Journal page includes short prompts organized by category. Choose **Use this prompt** to open today's entry with the prompt added to the editor, or save your own prompts under a category. Custom prompts are stored locally in this Mac's browser storage and kept separate for each wiki.
 - **Global shortcut ⌃⌥⌘N** does the same as New Note even while another app is in front (toggle in the File menu). If macOS or another
   app already uses that combination, it's silently skipped. While the app is locked, the shortcut does nothing.
-- Opening a note navigates the window, so any unsaved edit on the current page is left to DokuWiki's draft autosave.
+- While editing, **Draft saved** confirms ArchiveWiki has saved your current page text as an unpublished draft. ArchiveWiki checks the draft when you close the window or navigate from the editor with actions such as **New Note**, **Home**, or **Wiki Menu**. To pick up again, go to **Home → Resume a draft** and select **Recover draft**. **Save** publishes the page and clears its draft. **Cancel** discards it.
+- **Simple writing view** brings common formatting controls together and hides the full editing toolbar. You can switch views at any time. Both views edit the same page text, including its DokuWiki formatting marks.
 
 ## Theme and dark mode
 - **IBM PC DOS text mode:** The startup menu and wiki use green-on-dark text, thin rules, and a two-pane index. The wiki
-  keeps its navigation index beside the page on wider windows and uses DokuWiki's collapsible index on narrow windows.
+  keeps its navigation index beside the page on wider windows. Use the **Archive index** button to expand it on a narrow window.
 - Focus an index link and use the arrow keys to move, Home or End to jump, and Enter to open the selection. Tab still
-  moves between navigation, controls, and page content.
+  moves between navigation, controls, and page content. The index identifies the current section, and **On this page** on long pages jumps to individual headings.
+- **View → Page Size** remembers your preferred size from 100% to 200%. Press ⌘0 to reset to 100%.
 - **View → Appearance** lets you choose Light, Dark, or Match macOS. Both palettes retain the green terminal look.
   Dark uses a deeper background. Photos and other media keep their original colors, and printing uses DokuWiki's print styles.
 - ArchiveWiki ships its styles through DokuWiki's existing `conf/userstyle.css`. Upgrades replace the app's prior styles

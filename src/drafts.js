@@ -1,0 +1,196 @@
+(function () {
+  if (!location.pathname.endsWith("/doku.php")) return;
+
+  var draftUrl = "/_archivewiki/drafts";
+  var proceed = function (action) { action(true); };
+  window.archivewikiAfterDraftSaved = function (action) { proceed(action); };
+  window.archivewikiCheckDraft = function (ticket) {
+    proceed(function (saved) {
+      window.ipc.postMessage("draft:" + ticket + ":" + (saved ? "saved" : "blocked"));
+    });
+  };
+
+  function initialize() {
+    var editor = document.querySelector("#dw__editform #wiki__text:not([readonly])");
+    if (!editor) {
+      var id = (window.JSINFO && window.JSINFO.id) || new URLSearchParams(location.search).get("id") || "start";
+      var action = new URLSearchParams(location.search).get("do");
+      if (id === "start" && (!action || action === "show")) showDrafts();
+      return;
+    }
+
+    var form = editor.form;
+    var status = document.createElement("p");
+    status.className = "aw-draft-status";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-atomic", "true");
+    var oldStatus = document.getElementById("draft__status");
+    if (oldStatus) {
+      oldStatus.hidden = true;
+      oldStatus.insertAdjacentElement("afterend", status);
+    } else form.prepend(status);
+
+    var savedText = editor.value;
+    var timer;
+    var saving;
+    var leaving = false;
+    var replaying = false;
+
+    // This editor saves on change. Keep DokuWiki's normal locking and its server-side Save/Cancel cleanup.
+    window.keepDraft = true;
+    if (window.jQuery) window.jQuery(function () {
+      if (window.dw_locktimer) window.dw_locktimer.draft = false;
+    });
+
+    function requestDraft(fields) {
+      var request = new AbortController();
+      var timeout = setTimeout(function () { request.abort(); }, 5000);
+      return fetch(draftUrl, { method: "POST", body: fields, signal: request.signal })
+        .finally(function () { clearTimeout(timeout); });
+    }
+
+    function formFields(names) {
+      var fields = new URLSearchParams();
+      for (var name of names) {
+        var field = form.elements.namedItem(name);
+        if (field) fields.set(name, field.value);
+      }
+      return fields;
+    }
+
+    function saveUntilCurrent() {
+      clearTimeout(timer);
+      if (saving) return saving;
+      if (editor.value === savedText) return Promise.resolve(true);
+      var text = editor.value;
+      var fields = formFields(["id", "sectok", "prefix", "suffix", "date"]);
+      fields.set("wikitext", text);
+      status.textContent = "Saving draft…";
+      saving = requestDraft(fields)
+        .then(function (response) {
+          if (!response.ok) throw new Error("Draft could not be saved");
+          return response.json();
+        })
+        .then(function (result) {
+          if (result.saved !== true) throw new Error("Draft could not be saved");
+          savedText = text;
+          status.textContent = "Draft saved";
+          return true;
+        })
+        .catch(function () {
+          status.textContent = "Draft could not be saved. Keep this page open and choose Save to save the page, or copy your text first.";
+          return false;
+        })
+        .finally(function () {
+          saving = undefined;
+        })
+        .then(function (ok) { return ok && (editor.value === savedText || saveUntilCurrent()); });
+      return saving;
+    }
+
+    function schedule() {
+      clearTimeout(timer);
+      if (!leaving && editor.value !== savedText) timer = setTimeout(saveUntilCurrent, 300);
+    }
+
+    proceed = function (action) {
+      if (leaving) { action(false); return; }
+      leaving = true;
+      saveUntilCurrent().then(function (saved) {
+        if (!saved) return false;
+        var fields = formFields(["id", "sectok"]);
+        fields.set("release", "1");
+        // A fresh anonymous session needs the old editing lock released to recover the draft right away.
+        return requestDraft(fields).then(function () { return true; }, function () { return true; });
+      }).then(function (saved) {
+        leaving = false;
+        action(saved);
+      });
+    };
+
+    editor.addEventListener("input", schedule);
+    editor.addEventListener("change", schedule);
+    var toolbar = document.getElementById("tool__bar");
+    if (toolbar) toolbar.addEventListener("click", function () { setTimeout(schedule, 0); });
+
+    function afterCheck(action) {
+      proceed(function (saved) {
+        if (!saved) return;
+        replaying = true;
+        try { action(); } finally { replaying = false; }
+      });
+    }
+
+    document.addEventListener("click", function (event) {
+      if (replaying || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      var link = event.target.closest && event.target.closest("a[href]");
+      if (!link || (link.target && link.target !== "_self") || link.hasAttribute("download") || link.getAttribute("href").startsWith("#")) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      afterCheck(function () { link.click(); });
+    }, true);
+
+    document.addEventListener("submit", function (event) {
+      if (replaying || (!saving && editor.value === savedText)) return;
+      var submittedForm = event.target;
+      var submitter = event.submitter;
+      var isSave = submittedForm === form && submitter && submitter.name === "do[save]";
+      var isCancel = submittedForm === form && submitter && submitter.name === "do[cancel]";
+      event.preventDefault();
+      event.stopImmediatePropagation();
+
+      function submit() {
+        replaying = true;
+        try {
+          if (submitter) submittedForm.requestSubmit(submitter);
+          else submittedForm.requestSubmit();
+        } finally { replaying = false; }
+      }
+
+      // Save and Cancel already handle drafts on the server. Avoid recreating one after those actions.
+      if (isSave || isCancel) {
+        if (leaving) return;
+        leaving = true;
+        clearTimeout(timer);
+        Promise.resolve(saving).then(function () {
+          leaving = false;
+          submit();
+        });
+      } else {
+        afterCheck(submit);
+      }
+    }, true);
+  }
+
+  function showDrafts() {
+    var page = document.querySelector("#dokuwiki__content .page");
+    if (!page) return;
+    fetch(draftUrl).then(function (response) {
+      if (response.ok) return response.json();
+    }).then(function (drafts) {
+      if (!Array.isArray(drafts) || !drafts.length) return;
+      var section = document.createElement("section");
+      var heading = document.createElement("h2");
+      heading.textContent = "Resume a draft";
+      heading.id = "archivewiki-resume-draft";
+      section.setAttribute("aria-labelledby", heading.id);
+      section.appendChild(heading);
+      var list = document.createElement("ul");
+      for (var id of drafts) {
+        var item = document.createElement("li");
+        var link = document.createElement("a");
+        link.href = "/doku.php?" + new URLSearchParams({ id: id, do: "draft" });
+        link.textContent = id.replaceAll(":", " / ").replaceAll("_", " ");
+        item.appendChild(link);
+        list.appendChild(item);
+      }
+      section.appendChild(list);
+      var firstHeading = page.querySelector("h1");
+      if (firstHeading) firstHeading.insertAdjacentElement("afterend", section);
+      else page.prepend(section);
+    }).catch(function () {});
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initialize, { once: true });
+  else initialize();
+})();

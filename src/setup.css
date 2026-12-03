@@ -1,0 +1,32 @@
+.archivewiki-setup {
+  box-sizing: border-box;
+  max-width: 42rem;
+  margin: 2rem auto;
+  padding: 0 1rem 2rem;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.archivewiki-setup input:not([type="checkbox"]):not([type="radio"]), .archivewiki-setup select {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: .45rem .55rem;
+}
+.archivewiki-setup input[type="checkbox"], .archivewiki-setup input[type="radio"] {
+  margin-inline-end: .5em;
+}
+.archivewiki-setup fieldset { margin: 1rem 0; padding: .9rem; }
+.archivewiki-setup legend { font-weight: 700; padding: 0 .4em; }
+.archivewiki-setup details { margin: .9rem 0; }
+.archivewiki-setup summary { width: fit-content; cursor: pointer; }
+.archivewiki-setup-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.archivewiki-setup button, .archivewiki-setup-action {
+  box-sizing: border-box;
+  padding: .55rem .85rem;
+  border: 1px solid var(--aw-terminal-line);
+}
+.archivewiki-setup-action { display: inline-block; text-decoration: underline; }
+.archivewiki-setup :is(a, summary, legend):focus-visible, .archivewiki-setup h1:focus {
+  outline: 2px solid var(--aw-terminal-focus);
+  outline-offset: 3px;
+}
