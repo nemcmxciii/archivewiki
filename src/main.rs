@@ -57,7 +57,7 @@ const FAVICON_ICO: &[u8] = include_bytes!("../assets/branding/favicon.ico");
 const TOUCH_ICON_PNG: &[u8] = include_bytes!("../assets/branding/apple-touch-icon.png");
 // logo.png is a wide DOS-style mark and bitmap wordmark. DokuWiki draws it at 64px high, keeping its title
 // text only for screen readers.
-const BRANDING_VERSION: u32 = 22;
+const BRANDING_VERSION: u32 = 23;
 const LOGO_DARK_PNG: &[u8] = include_bytes!("../assets/branding/logo_dark.png");
 const PREVIOUS_LOGO_SHA256: &[&str] = &[
     "ff4eb460c0590fb2173e31385e1c8097bda18b73e3bdd230336fea58c3ec80f2",
@@ -79,7 +79,9 @@ const PREVIOUS_TOUCH_ICON_SHA256: &[&str] = &[
 ];
 const TERMINAL_PALETTE_CSS: &str = include_str!("terminal-palette.css");
 const THEME_CSS: &str = concat!(include_str!("terminal-palette.css"), include_str!("theme.css"));
+// Exact shipped styles are retained for migration so customized rules can stay in userstyle.css.
 const LEGACY_GRAPHICAL_THEME_CSS: &str = include_str!("theme-legacy.css");
+const THEME_SNAPSHOT_SEPARATOR: &str = "/* ArchiveWiki migration snapshot separator */\n";
 const SETUP_CSS: &str = r#"
 @media screen {
   html, body {
@@ -1025,8 +1027,12 @@ const BROKEN_JOURNAL_BUTTON_CARDS_CSS: &str = r#"
 @media (prefers-reduced-motion: reduce) { .wrap_aw-journal-actions .wrap_aw-journal-action { transition: none; } }
 "#;
 
+fn previous_graphical_theme() -> &'static str {
+    LEGACY_GRAPHICAL_THEME_CSS.split(THEME_SNAPSHOT_SEPARATOR).next().unwrap_or("")
+}
+
 fn legacy_theme_css_v11() -> String {
-    LEGACY_GRAPHICAL_THEME_CSS
+    previous_graphical_theme()
         .replacen(
             "  html {\n    min-height: 100%;",
             "@media screen {\n  html {\n    min-height: 100%;",
@@ -1046,7 +1052,7 @@ fn legacy_theme_css_v11() -> String {
 }
 
 fn legacy_theme_css_v12() -> String {
-    let mut legacy = LEGACY_GRAPHICAL_THEME_CSS.to_owned();
+    let mut legacy = previous_graphical_theme().to_owned();
     legacy.push_str("}\n");
     legacy
 }
@@ -1057,18 +1063,20 @@ fn update_theme_css(existing: &str) -> String {
         "box-sizing: border-box;\n    width: 20em;\n    max-width: 100%;",
         "width: min(20em, 100%);",
     );
-    let user_css = existing
+    let mut user_css = existing
         .replace(LEGACY_THEME_CSS_V3, "")
         .replace(&original_v11_theme, "")
         .replace(&v11_theme, "")
         .replace(&legacy_theme_css_v12(), "")
-        .replace(LEGACY_GRAPHICAL_THEME_CSS, "")
         .replace(BRANDING_CSS, TERMINAL_BRANDING_CSS)
         .replace(JOURNAL_BUTTONS_CSS, "")
         .replace(JOURNAL_BUTTON_CARDS_CSS, "")
         .replace(BROKEN_JOURNAL_BUTTON_CARDS_CSS, "")
         .replace(HOME_ACTION_CARDS_CSS, "")
         .replace(THEME_CSS, "");
+    for shipped_theme in LEGACY_GRAPHICAL_THEME_CSS.split(THEME_SNAPSHOT_SEPARATOR) {
+        user_css = user_css.replace(shipped_theme, "");
+    }
     format!("{THEME_CSS}\n{}", user_css.trim_start_matches('\n'))
 }
 
@@ -1082,16 +1090,23 @@ fn theme_cache_seed_content(existing: &str, version: u32) -> String {
     format!("{existing}{separator}{marker}\n")
 }
 
-fn update_theme_cache_seed(wiki: &Path) {
-    let path = wiki.join("conf").join("tpl").join("dokuwiki").join("style.ini");
-    if fs::create_dir_all(path.parent().unwrap_or(wiki)).is_err() {
-        return;
+fn read_optional_theme_file(path: &Path) -> std::io::Result<String> {
+    match fs::read_to_string(path) {
+        Ok(css) => Ok(css),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(err) => Err(err),
     }
-    let existing = fs::read_to_string(&path).unwrap_or_default();
+}
+
+fn update_theme_cache_seed(wiki: &Path) -> std::io::Result<()> {
+    let path = wiki.join("conf/tpl/dokuwiki/style.ini");
+    fs::create_dir_all(wiki.join("conf/tpl/dokuwiki"))?;
+    let existing = read_optional_theme_file(&path)?;
     let updated = theme_cache_seed_content(&existing, BRANDING_VERSION);
     if updated != existing {
-        let _ = fs::write(path, updated);
+        fs::write(path, updated)?;
     }
+    Ok(())
 }
 
 // Starter structure, installed on first run; new pages are added and untouched built-in pages may be refreshed.
@@ -4239,15 +4254,14 @@ fn install_branding(wiki: &Path) {
     install_branding_asset(&dir.join("apple-touch-icon.png"), TOUCH_ICON_PNG, PREVIOUS_TOUCH_ICON_SHA256);
     let css = wiki.join("conf").join("userstyle.css");
     let _ = fs::create_dir_all(wiki.join("conf"));
-    let mut text = fs::read_to_string(&css).unwrap_or_default();
+    let Ok(mut text) = read_optional_theme_file(&css) else { return };
     if have < 2 {
         text.push_str(BRANDING_CSS);
     }
     text = update_theme_css(&text);
-    if fs::write(&css, text).is_err() {
+    if fs::write(&css, text).is_err() || update_theme_cache_seed(wiki).is_err() {
         return;
     }
-    update_theme_cache_seed(wiki);
     let _ = fs::write(&marker, BRANDING_VERSION.to_string());
 }
 
@@ -6693,6 +6707,11 @@ fn run() -> Result<()> {
     sync_php(&layout.bundle_php, &layout.php)?;
     install_auth_helper(&layout);
     sync_wiki(&layout.bundle_wiki, &layout.wiki)?;
+    for profile in &startup_profiles {
+        if profile.id != startup_profile.id && profile.wiki.join("doku.php").is_file() {
+            install_branding(&profile.wiki);
+        }
+    }
     install_plugins(&layout);
     install_profile_session(&layout)?;
     fs::write(&layout.router, ROUTER_PHP)?;
@@ -7343,12 +7362,16 @@ mod tests {
             "box-sizing: border-box;\n    width: 20em;\n    max-width: 100%;",
             "width: min(20em, 100%);",
         );
+        let accumulated_themes = super::LEGACY_GRAPHICAL_THEME_CSS
+            .split(super::THEME_SNAPSHOT_SEPARATOR)
+            .collect::<Vec<_>>()
+            .join("\n");
         let existing = format!(
             "/* User CSS before the app theme */\n{0}\n{1}\n{2}\n{3}\n{4}\n/* User CSS after the app theme */",
             legacy_v11,
             super::legacy_theme_css_v11(),
             super::legacy_theme_css_v12(),
-            super::LEGACY_GRAPHICAL_THEME_CSS,
+            accumulated_themes,
             super::HOME_ACTION_CARDS_CSS
         );
         let updated = super::update_theme_css(&existing);
@@ -7368,14 +7391,14 @@ mod tests {
         let wiki = support.join("wiki");
         std::fs::create_dir_all(wiki.join("conf")).unwrap();
         std::fs::write(wiki.join("conf/userstyle.css"), "/* Keep this user style. */\n").unwrap();
-        std::fs::write(wiki.join(".archivewiki-branding"), "21").unwrap();
+        std::fs::write(wiki.join(".archivewiki-branding"), "22").unwrap();
 
         super::install_branding(&wiki);
 
         let css = std::fs::read_to_string(wiki.join("conf/userstyle.css")).unwrap();
         assert!(css.contains("/* Keep this user style. */"));
         assert!(css.contains("#dw__toc {\n  display: none !important;"));
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-branding")).unwrap(), "22");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-branding")).unwrap(), "23");
         let media = wiki.join("data/media/wiki");
         assert_eq!(std::fs::read(media.join("logo.png")).unwrap(), super::LOGO_PNG);
         assert_eq!(std::fs::read(media.join("logo_dark.png")).unwrap(), super::LOGO_DARK_PNG);
