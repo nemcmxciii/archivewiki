@@ -50,6 +50,12 @@ body {
   max-width: 100%;
 }
 
+#dokuwiki__header .aw-archive-search-label {
+  display: block;
+  margin-block-end: .25em;
+  font-weight: 600;
+}
+
 #dokuwiki__sitetools ul,
 #dokuwiki__usertools ul {
   margin-top: .2rem;
@@ -84,16 +90,48 @@ body {
   background: var(--aw-terminal-surface);
 }
 
-#dokuwiki__aside h3.toggle {
-  margin: 0;
-  padding: .25rem .35rem;
-  border-color: var(--aw-terminal-line);
+#dokuwiki__aside .aw-archive-index-toggle {
+  display: none;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: .35rem .6rem;
+  border: 1px solid var(--aw-terminal-line);
+  border-radius: 0;
+  background: var(--aw-terminal-field);
   color: var(--aw-terminal-text);
-  font-size: 1rem;
+  font: inherit;
+  font-weight: 700;
+  text-align: start;
+  cursor: pointer;
+}
+
+#dokuwiki__aside .aw-archive-index-toggle::before {
+  content: "";
+  display: inline-block;
+  width: .42em;
+  height: .42em;
+  margin-inline: .1em .55em;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-.06em) rotate(-45deg);
+}
+
+#dokuwiki__aside .aw-archive-index-toggle[aria-expanded="true"]::before {
+  transform: translateY(-.15em) rotate(45deg);
+}
+
+#dokuwiki__aside .aw-archive-index-toggle:focus-visible,
+#dw__toc > summary:focus-visible {
+  outline: 2px solid var(--aw-terminal-focus);
+  outline-offset: 2px;
 }
 
 #dokuwiki__aside div.content {
   padding: .3rem 0 0;
+}
+
+#dokuwiki__aside #archivewiki-index-content[hidden] {
+  display: none !important;
 }
 
 #dokuwiki__aside ul {
@@ -133,7 +171,8 @@ body {
 }
 
 #dokuwiki__aside .curid a,
-#dokuwiki__aside a[aria-current="page"] {
+#dokuwiki__aside a[aria-current="page"],
+#dokuwiki__aside a[aria-current="location"] {
   border-inline-start-color: var(--aw-terminal-accent);
   background: var(--aw-terminal-accent);
   color: var(--aw-terminal-selection-text);
@@ -145,8 +184,36 @@ body {
   color: var(--aw-terminal-text);
 }
 
-#dw__toc {
-  display: none !important;
+details#dw__toc {
+  box-sizing: border-box;
+  float: none;
+  width: 100%;
+  margin: 0 0 1rem;
+  border: 1px solid var(--aw-terminal-line);
+  background: var(--aw-terminal-surface);
+  color: var(--aw-terminal-text);
+}
+
+#dw__toc > summary {
+  box-sizing: border-box;
+  min-height: 2.75rem;
+  padding: .55rem .7rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+details#dw__toc > div {
+  padding: 0 .7rem .65rem;
+  overflow-wrap: anywhere;
+}
+
+#dw__toc a {
+  padding-block: .18em;
+  text-decoration: underline;
+}
+
+#dokuwiki__content .page :is(h1, h2, h3, h4, h5, h6)[id] {
+  scroll-margin-block-start: calc(var(--aw-terminal-toolbar-height, 3.5rem) + .5rem);
 }
 
 #dokuwiki__content > .pad {
@@ -355,6 +422,40 @@ body {
   outline-offset: 2px;
 }
 
+.dokuwiki .aw-editor-label {
+  display: block;
+  margin-block: .5rem .25rem;
+  font-weight: bold;
+}
+
+.dokuwiki .aw-editor-controls {
+  margin-block-end: .5rem;
+}
+
+.dokuwiki .aw-editor-controls > button[aria-pressed="true"] {
+  background: var(--aw-terminal-accent);
+  color: var(--aw-terminal-selection-text);
+}
+
+.dokuwiki .aw-editor-basic-tools p {
+  margin-block: .5rem .35rem;
+}
+
+.dokuwiki .aw-editor-format-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+
+.dokuwiki .editBox[data-aw-simple-writing] > .toolbar {
+  display: none;
+}
+
+.dokuwiki .editBox[data-aw-simple-writing] #wiki__text {
+  padding: .55rem .65rem;
+  font: 1.125em/1.6 system-ui, sans-serif;
+}
+
 .dokuwiki :is(input[type="checkbox"], input[type="radio"]) {
   accent-color: var(--aw-terminal-accent);
 }
@@ -485,7 +586,7 @@ body {
   color: var(--aw-terminal-selection-text);
 }
 
-@media (min-width: 49rem) {
+@media not all and (max-width: 800px) {
   #dokuwiki__top.showSidebar > .wrapper {
     display: grid;
     grid-template-columns: minmax(10rem, 17rem) minmax(0, 1fr);
@@ -518,7 +619,7 @@ body {
   }
 }
 
-@media (max-width: 48.99rem) {
+@media (max-width: 800px) {
   #dokuwiki__top.showSidebar #dokuwiki__aside {
     width: 100%;
     margin: 0;
@@ -536,12 +637,12 @@ body {
     border-block-start: 1px solid var(--aw-terminal-line);
   }
 
+  #dokuwiki__aside .aw-archive-index-toggle { display: block; }
+
   #dokuwiki__content > .pad { padding: .55rem .7rem; }
 }
 
 @media (max-width: 36rem) {
-  body { font-size: 13px; }
-
   #dokuwiki__header .headings,
   #dokuwiki__header .tools {
     width: 100%;

@@ -48,6 +48,8 @@ jobs:
         run: ./resources/php scripts/test-awportfolio.php
       - name: Test loopback router
         run: bash scripts/test-router.sh
+      - name: Test draft recovery
+        run: bash scripts/test-drafts.sh
       - name: 2 - Compile (Rust)
         run: cargo build --release --locked --verbose
       - name: 3 - Bundle app and dmg

@@ -87,6 +87,61 @@ if ($password_reset_request) {
     header('Cache-Control: no-store, private');
 }
 
+if ($path === '/_archivewiki/drafts') {
+    header('Cache-Control: no-store, private');
+    header('Content-Type: application/json; charset=utf-8');
+    $method = $_SERVER['REQUEST_METHOD'] ?? '';
+    if (!in_array($method, ['GET', 'POST'], true)) {
+        http_response_code(405);
+        header('Allow: GET, POST');
+        return true;
+    }
+
+    require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/init.php';
+    $client = $INPUT->server->str('REMOTE_USER') ?: clientIP(true);
+    $indexFile = getCacheName("archivewiki drafts\n$client", '.aw-drafts');
+    $ids = is_file($indexFile) ? json_decode(io_readFile($indexFile, false), true) : [];
+    $ids = is_array($ids) ? array_filter($ids, 'is_string') : [];
+
+    if ($method === 'POST') {
+        $ID = cleanID($INPUT->post->str('id'));
+        if ($ID === '' || !checkSecurityToken() ||
+            auth_quickaclcheck($ID) < (page_exists($ID) ? AUTH_EDIT : AUTH_CREATE)) {
+            http_response_code(403);
+            return true;
+        }
+        if ($INPUT->post->str('release') === '1') {
+            unlock($ID);
+            http_response_code(204);
+            return true;
+        }
+
+        $INFO = pageinfo();
+        $draft = new \dokuwiki\Draft($ID, $client);
+        if (!$draft->saveDraft()) {
+            http_response_code(409);
+            return true;
+        }
+        $ids = array_values(array_unique(array_merge([$ID], $ids)));
+        if (!io_saveFile($indexFile, json_encode(array_slice($ids, 0, 100)), false)) {
+            http_response_code(500);
+            return true;
+        }
+        echo json_encode(['saved' => true]);
+        return true;
+    }
+
+    $drafts = [];
+    foreach ($ids as $id) {
+        if (auth_quickaclcheck($id) < (page_exists($id) ? AUTH_EDIT : AUTH_CREATE)) continue;
+        $draft = new \dokuwiki\Draft($id, $client);
+        if ($draft->isDraftAvailable()) $drafts[] = $id;
+        if (count($drafts) >= 10) break;
+    }
+    echo json_encode($drafts);
+    return true;
+}
+
 if ($path === '/_archivewiki/page-check') {
     header('Cache-Control: no-store');
     header('Content-Type: application/json; charset=utf-8');
@@ -112,7 +167,7 @@ if ($path === '/_archivewiki/page-check') {
         return true;
     }
 
-    require_once __DIR__ . '/inc/init.php';
+    require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/init.php';
     $title = str_replace([':', ';', '/', '\\'], ' ', trim($title));
     $id = cleanID($title);
     if ($id === '' || strlen($id) > 220 || strpos($id, ':') !== false) {
