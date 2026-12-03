@@ -58,7 +58,7 @@ jobs:
           mkdir pkg && cp buildroot/bin/php pkg/php
           tar -C pkg -czf "php-${VER}-cli-macos-aarch64.tar.gz" php
           ls -la php-*.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: php-${{ env.VER }}-macos-arm64
           path: php-*.tar.gz

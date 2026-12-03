@@ -14,13 +14,13 @@ ArchiveWiki is a native shell around other people's open-source work. Please kee
 | pagelist | Page lists (used by tag) | GPL-2.0 | https://github.com/dokufreaks/plugin-pagelist |
 | include | Include pages in pages | GPL-2.0 | https://github.com/dokufreaks/plugin-include |
 | wrap | Layout and style blocks | GPL-2.0 | https://github.com/selfthinker/dokuwiki_plugin_wrap |
-| ArchiveWiki Genealogy | Person blocks and the five-generation chart (written for this project) | GPL-2.0, like the other DokuWiki plugins | `vendor/plugins/awgenealogy` |
+| ArchiveWiki Genealogy | Family Group Sheets, person records, and legacy chart syntax (written for this project) | GPL-2.0, like the other DokuWiki plugins | `vendor/plugins/awgenealogy` |
 | ArchiveWiki Portfolio | Residential-history and credential record tables (written for this project) | GPL-2.0, like the other DokuWiki plugins | `vendor/plugins/awportfolio` |
 | gallery | Image galleries | GPL-2.0 | https://github.com/splitbrain/dokuwiki-plugin-gallery |
 
 Third-party plugin license files (LICENSE or COPYING) are kept inside their folders under `vendor/plugins/`. The ArchiveWiki plugins
 are original project code; their GPL-2.0 license is stated above.
-The plugin versions are the repositories' default branches as downloaded on 2026-11-17; their dates are in each `plugin.info.txt`.
+Third-party plugins were downloaded from their default branches on 2026-11-17. Each bundled plugin's revision date is listed in its `plugin.info.txt`.
 
 The GPL components mean that if you share a built copy of ArchiveWiki with anyone else, you should also make the corresponding source
 available (this repository does that) and keep these notices. For purely personal use on your own Mac nothing more is required.

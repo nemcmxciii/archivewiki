@@ -19,6 +19,7 @@ wiki works offline; online updates, extension downloads, and email delivery depe
 - [App lock](#app-lock-optional)
 - [Local security](#private-local-address)
 - [Starter content](#starter-structure)
+- [Portfolio](#portfolio)
 - [Search](#search)
 - [Quick capture](#quick-capture)
 - [Theme](#theme-and-dark-mode)
@@ -28,16 +29,19 @@ wiki works offline; online updates, extension downloads, and email delivery depe
 - [Notes](#notes)
 
 ## Easiest: double-click
-Double-click **Build ArchiveWiki.command**. It checks for Apple's command line tools and Rust (offering to install Rust),
-builds `dist/ArchiveWiki.app` + `dist/ArchiveWiki.dmg`, and offers to copy the app to /Applications.
-(If macOS blocks the .command because it was downloaded, right-click it → Open.)
+Double-click **Build ArchiveWiki.command**. It checks for Apple's command line tools and Rust, offers to install Rust,
+builds `dist/ArchiveWiki.app` and `dist/ArchiveWiki.dmg`, and offers to copy the app to Applications. If macOS prompts
+you about opening a trusted download, follow [Apple's Privacy & Security instructions](https://support.apple.com/en-us/102445).
 
 ## Ready-made .dmg without building locally
-Push this folder to a GitHub repo; `.github/workflows/build.yml` builds the .dmg on an Apple-silicon runner
-(Actions → Build ArchiveWiki → Run workflow → download the artifact). Open the downloaded .dmg and drag ArchiveWiki.app to
-Applications. Apps built this way are downloaded, so macOS will quarantine them: right-click → Open the first time, or run
-`xattr -dr com.apple.quarantine /Applications/ArchiveWiki.app`.
-Removing that prompt entirely needs an Apple Developer ID certificate and notarization (a paid Apple developer account).
+Open [Build ArchiveWiki in GitHub Actions](https://github.com/nemcmxciii/archivewiki/actions/workflows/build.yml) and choose a
+successful run for the branch or commit you want. To build a newer commit, choose **Run workflow** and select its branch.
+Download the **ArchiveWiki-macOS-arm64** artifact, extract the ZIP, and open `ArchiveWiki.dmg`. Quit any running copy of
+ArchiveWiki, drag the app to **Applications**, and choose **Replace** if prompted. Open the app from Applications to apply
+any wiki migrations. Existing wiki pages, media, and backups live outside the app bundle.
+
+GitHub builds are ad-hoc signed. The run page identifies the exact commit and lists the artifact ZIP's SHA-256 digest.
+If macOS prompts you about a trusted download, follow [Apple's instructions](https://support.apple.com/en-us/102445).
 
 ## Build manually (on the Mac)
 ```bash
@@ -57,14 +61,14 @@ Dev run: `./scripts/fetch-deps.sh && cargo run --locked`.
 
 `dependencies.lock` pins the build-time DokuWiki and PHP versions and their GitHub
 Release SHA-256 digests. The vendored DokuWiki tar has its own checksum in
-`dependencies.sha256`. Build and runtime update paths verify archives before
-extraction. To update the bundled versions, build/publish the desired PHP release,
-update the version and matching GitHub asset digest in `dependencies.lock`, refresh
-the vendored DokuWiki tar and `dependencies.sha256` when changing DokuWiki, then run
-the validation workflow before merging. `PHP_VERSION`, `PHP_URL`, `PHP_SHA256`,
-`DOKUWIKI_VERSION`, and `DOKUWIKI_SHA256` support explicit build-time overrides;
-`ARCHIVEWIKI_PHP_SHA256` and `ARCHIVEWIKI_DOKUWIKI_SHA256` support runtime updater
-overrides.
+`dependencies.sha256`. The build verifies dependency archives when it extracts them. Existing
+`resources/php` and `resources/dokuwiki` are reused, so clear the corresponding local cache when
+changing a version. Publish the desired PHP build and update its version and digest in `dependencies.lock`.
+When updating DokuWiki, refresh the lockfile, vendored tar, and `dependencies.sha256`, then run validation.
+
+`PHP_VERSION`, `PHP_URL`, and `PHP_SHA256` apply when fetching PHP. `DOKUWIKI_VERSION` and
+`DOKUWIKI_SHA256` apply to DokuWiki downloads when the vendored tar is absent.
+`ARCHIVEWIKI_PHP_SHA256` and `ARCHIVEWIKI_DOKUWIKI_SHA256` support runtime updater overrides.
 
 ## How it works
 - `Contents/Resources/{php,dokuwiki}` ship inside the .app (pristine, read-only).
@@ -75,7 +79,8 @@ overrides.
 - The first setup opens DokuWiki's wizard. It creates an administrator account and lets you choose who can read and edit. After setup, ArchiveWiki removes `install.php` and applies offline-friendly defaults (no DokuWiki update check, plain `doku.php?id=` URLs). Home offers simple starting steps. **Wiki pages and media live in each profile's `wiki/data/` folder.**
 - **File → Manage Wikis** lets you create, import, switch, and rename wikis, or delete an inactive custom wiki. Deletion permanently removes that wiki's pages and settings, but keeps its existing backup archives in Documents. The built-in Default Wiki is protected, and you must switch away from a wiki before deleting it. Renaming also updates its backup folder. Only one wiki is open at a time; switching reopens the app, and each wiki has separate DokuWiki login sessions and recent pages.
 - The original wiki remains at `~/Library/Application Support/ArchiveWiki/wiki/`; additional profile data is stored under `~/Library/Application Support/ArchiveWiki/wikis/`. App-wide preferences and the PHP runtime are shared.
-- Upgrades (new bundled DokuWiki version) overwrite program files but never existing files in `data/`.
+- A bundled DokuWiki upgrade refreshes core files while retaining existing `data/` files. ArchiveWiki's branding and starter
+  migrations update recognized shipped content as described below.
 - PHP runs as `php -S 127.0.0.1:47631` (falls back to a free port) with 4 workers, behind `router.php`, which blocks
   `data/ conf/ bin/ inc/ vendor/`, dotfiles, and non-loopback Host headers. While ArchiveWiki is running, its
   one-time DokuWiki password-reset links can also be opened in an external browser; only the reset endpoint and
@@ -85,7 +90,7 @@ overrides.
   of wiki sections. The recent-pages area offers first-use shortcuts; its list is stored on this Mac, kept separate for
   each wiki, and can be cleared there. A page title opens an existing page without editing it.
 - An always-visible in-app toolbar provides **Back**, **Forward**, **Refresh**, and **Wiki Menu** to return to the startup menu.
-  Menus: Edit (copy/paste), View (Startup Menu, Home, Back/Forward, Refresh), File (Manage Wikis, Print,
+  Menus: Edit (copy/paste), View (Startup Menu, Home, Back/Forward, Reload), File (Manage Wikis, Print,
   **Back Up & Restore**, Show Wiki Folder).
 - Logs: `php-server.log` in the Application Support folder.
 
@@ -122,12 +127,12 @@ updating to a version that adds them), only if you don't already have them: **st
 (forms), **move** (rename/move pages, updating links), **tag** + **pagelist**, **include**, **wrap** and **gallery**.
 ArchiveWiki also bundles **awgenealogy** and **awportfolio**: Genealogy adds the features described above, and Portfolio renders
 the residential-history and credential tables on your profile. The app upgrades these two ArchiveWiki plugins only when their files
-exactly match a known, unmodified earlier bundled version. Removing a plugin is respected (it isn't re-added), and a plugin you
-installed or locally changed is not overwritten. Later plugin updates come through DokuWiki's Extension Manager (needs internet)
-or a new ArchiveWiki release.
+exactly match a known, unmodified earlier bundled version. Removing a plugin is respected, and locally changed plugins are preserved.
+Third-party extensions can be updated through DokuWiki's Extension Manager, which requires internet access. ArchiveWiki's bundled
+project plugins receive updates with the app.
 Not bundled on purpose: *dw2pdf* (adds ~45 MB; use File → Print → Save as PDF instead) and *graphviz* (needs the separate `dot` program).
-Sources and licenses: `THIRD_PARTY_NOTICES.md`. The plugin versions are untested against this exact DokuWiki release, so check
-Admin → Extension Manager after the first launch.
+See [third-party notices](THIRD_PARTY_NOTICES.md) for sources and licenses. Automated checks cover the bundled Genealogy and
+Portfolio workflows. Use **Admin → Extension Manager** to inspect your installed extensions.
 
 ## Backups
 - For everyday use, open **File → Back Up & Restore**:
@@ -144,7 +149,7 @@ Admin → Extension Manager after the first launch.
 ## App lock (optional)
 File → **Require Touch ID or Password** turns it on (it tests the prompt first, so you can't lock yourself out). When on:
 - the window stays hidden at launch until macOS confirms you (Touch ID, Apple Watch, or your login password);
-- **Lock Now** (⇧⌘L) hides the window and asks again to come back;
+- **Lock Now** (⇧⌘L) hides the main window, closes wiki pop-ups, and prompts you to unlock;
 - **Lock After Inactivity** (5 / 15 / 30 minutes, default 15, or Never) locks after that long without keyboard or mouse input
   anywhere on the Mac, and also after the Mac has been asleep. "Never" means the lock applies only at launch and Lock Now.
 - Cancelling the prompt offers *Try Again* or *Quit*. If the Mac can't authenticate at all (no login password set), you're told and can
@@ -177,8 +182,8 @@ access to your account.
 On first run ArchiveWiki adds, only where nothing exists yet: a start page and sidebar; Journal, Genealogy, Portfolio
 (a unified profile with separate residential / employment / credential record pages) and Reference sections;
 page templates for Genealogy and Journal (new pages in those sections start from them); and a friendlier "page not found" message.
-ArchiveWiki refreshes a starter page only when it still matches the previous built-in version, so your edits are preserved.
-Missing starter pages may be added when a future release updates the starter content.
+ArchiveWiki refreshes starter pages that still match a previous built-in version. The
+[retired Genealogy chart page](#genealogy) is a documented migration exception. A future starter revision can add missing pages.
 
 ## Portfolio
 
@@ -221,13 +226,15 @@ window, even while the app lock is on.
   and preserve custom CSS and artwork.
 
 ## Branding
-The green phosphor ArchiveWiki mark and bitmap wordmark replace DokuWiki's header logo; matching variants are used for dark
-mode, the favicon, and the Apple touch icon. The files are installed under `data/media/wiki/` with a small rule in
-`conf/userstyle.css`. Upgrades replace only recognized previous ArchiveWiki artwork and leave custom logos untouched.
-The wordmark is part of the image, so the wiki title remains available to screen readers but is hidden visually; delete
-the `ArchiveWiki branding v2` rule in `conf/userstyle.css` to show the title text again. To use a different logo, upload
-your own `wiki:logo.png` (or `.svg`) in DokuWiki's media manager. The macOS app icon is generated from `assets/icon.png`;
-the wiki branding assets are in `assets/branding/` and can be regenerated with `python3 scripts/generate-branding.py`.
+The open-book mark, terminal brackets, and green bitmap wordmark appear in the DokuWiki header in both appearance modes.
+The app icon, favicon, and Apple touch icon share that design. ArchiveWiki installs its wiki assets under `data/media/wiki/`
+and replaces recognized stock versions on upgrade. The migration from the first branding revision replaces the legacy
+`logo.png` directly.
+
+To use your own header logo, upload `wiki:logo.png` or `wiki:logo.svg` in DokuWiki's media manager. The bundled wordmark
+visually replaces the wiki title while keeping it available to screen readers. Remove the title-hiding rule under
+`ArchiveWiki branding v2` in `conf/userstyle.css` to display the title again. The macOS app icon comes from `assets/icon.png`.
+Run `python3 scripts/generate-branding.py` to regenerate the stock icon and the assets in `assets/branding/`.
 
 ## Updates
 - On launch (at most once per 24 h) ArchiveWiki checks DokuWiki's `stable` VERSION and the newest PHP patch release over HTTPS. Offline or failing checks are silent.
@@ -255,8 +262,8 @@ From the repository root on a supported Mac:
 
 ```bash
 bash scripts/fetch-deps.sh
-php scripts/test-genealogy.php
-php scripts/test-awportfolio.php
+./resources/php scripts/test-genealogy.php
+./resources/php scripts/test-awportfolio.php
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 bash scripts/test-router.sh
@@ -276,4 +283,4 @@ rebuild the `.app`/`.dmg` and replace the old app to use them.
 - PHP: a static build made by the **Build PHP** workflow (static-php-cli, 8.3 line, includes `pdo_sqlite` for the sqlite/struct plugins).
   The build script downloads the pinned version from this repo's Releases. Run the workflow to publish a newer build, then update
   `dependencies.lock` to select it. The repo must be public for the app and build script to download the release.
-- The app is ad-hoc signed, which is fine for a locally built app. If you copy it to another Mac, right-click → Open.
+- ArchiveWiki's in-app updater handles DokuWiki and PHP. To update the macOS app itself, install a new DMG.
