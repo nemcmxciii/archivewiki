@@ -1,0 +1,21 @@
+.aw-bible-study {
+  margin: .8rem 0 1.1rem;
+  padding: .65rem .75rem;
+  border: 1px solid var(--aw-terminal-line, #58955c);
+  background: var(--aw-terminal-surface, #17281b);
+}
+.aw-bible-study label { display: block; margin-bottom: .25rem; font-weight: bold; }
+.aw-bible-controls, .aw-bible-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; }
+.aw-bible-controls input { flex: 1 1 12rem; max-width: 27rem; min-width: 0; }
+.aw-bible-controls input, .aw-bible-controls button { min-height: 2rem; }
+.aw-bible-actions { margin-top: .5rem; }
+#aw-bible-passage-status { margin: .35rem 0 0; }
+#aw-bible-passage-status:empty { margin: 0; }
+.aw-bible-verse { scroll-margin-top: calc(var(--aw-terminal-toolbar-height, 0px) + .75rem); }
+.aw-bible-selected {
+  color: var(--aw-terminal-selection-text, #101b13);
+  background: var(--aw-terminal-accent, #b2edac);
+  outline: 1px solid var(--aw-terminal-accent, #b2edac);
+}
+.aw-bible-inline-study { font-size: .92em; margin-inline: .4em; }
+@media print { .aw-bible-study, .aw-bible-inline-study { display: none; } }

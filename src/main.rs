@@ -1210,7 +1210,7 @@ fn update_theme_cache_seed(wiki: &Path) -> std::io::Result<()> {
 }
 
 // Starter structure, installed on first run; new pages are added and untouched built-in pages may be refreshed.
-const STARTER_VERSION: u32 = 40;
+const STARTER_VERSION: u32 = 41;
 const GENEALOGY_TEMPLATE_V36: &str = concat!(
     "====== @!!PAGE@ ======\n\n",
     "<person>\n",
@@ -4628,6 +4628,11 @@ fn install_starter(wiki: &Path) -> Result<()> {
                 include_str!("starter/bible/notes/_template.txt"),
             ),
             (
+                "data/pages/bible/notes/entry/_template.txt",
+                include_str!("starter/legacy/bible_notes_entry_template_v40.txt"),
+                include_str!("starter/bible/notes/entry/_template.txt"),
+            ),
+            (
                 "data/pages/journal/start.txt",
                 include_str!("starter/legacy/journal_start_v7.txt"),
                 include_str!("starter/journal_start.txt"),
@@ -6188,6 +6193,16 @@ fn app_ui_script(l: &Layout) -> String {
         .replace("__ARCHIVEWIKI_GUIDED_SETUP__", &setup)
 }
 
+fn bible_study_script() -> String {
+    let references = include_str!("bible-references.js")
+        .replace("__ARCHIVEWIKI_BIBLE_CATALOG__", include_str!("bible-catalog.json"));
+    let study = include_str!("bible-study.js").replace(
+        "__ARCHIVEWIKI_BIBLE_STYLES__",
+        &serde_json::Value::String(include_str!("bible-study.css").to_owned()).to_string(),
+    );
+    format!("{references}\n{study}")
+}
+
 fn recent_pages_storage_key(profile_id: &str) -> String {
     if profile_id == DEFAULT_WIKI_ID {
         "archivewiki.recent-pages".to_owned()
@@ -6971,7 +6986,10 @@ fn run() -> Result<()> {
     let navigation_startup_page = startup_page.clone();
     let welcome_html = startup_html(&startup_profile, &startup_profiles);
     let appearance_script = appearance_script(&appearance_mode(&layout));
-    let initialization_script = format!("{appearance_script}\n{}\n{}", include_str!("drafts.js"), app_ui_script(&layout));
+    let initialization_script = format!(
+        "{appearance_script}\n{}\n{}\n{}",
+        include_str!("drafts.js"), app_ui_script(&layout), bible_study_script()
+    );
     let webview_builder = WebViewBuilder::new()
         .with_initialization_script(&initialization_script)
         .with_ipc_handler(move |message| {
@@ -7574,6 +7592,29 @@ mod tests {
     };
 
     #[test]
+    fn study_note_upgrade_refreshes_only_the_stock_template() {
+        let root = std::env::temp_dir().join(format!("archivewiki-study-notes-{}", super::random_token()));
+        let original = include_str!("starter/legacy/bible_notes_entry_template_v40.txt");
+        let updated = include_str!("starter/bible/notes/entry/_template.txt");
+        let customized = format!("{original}\nA personal template prompt.\n");
+        let entries = "data/pages/bible/notes/entry";
+
+        for (name, template, expected) in [("stock", original, updated), ("custom", customized.as_str(), customized.as_str())] {
+            let wiki = root.join(name);
+            std::fs::create_dir_all(wiki.join(entries)).unwrap();
+            std::fs::write(wiki.join(".archivewiki-starter"), "40").unwrap();
+            std::fs::write(wiki.join(entries).join("_template.txt"), template).unwrap();
+            std::fs::write(wiki.join(entries).join("saved.txt"), "An existing study note.").unwrap();
+
+            install_starter(&wiki).unwrap();
+
+            assert_eq!(std::fs::read_to_string(wiki.join(entries).join("_template.txt")).unwrap(), expected);
+            assert_eq!(std::fs::read_to_string(wiki.join(entries).join("saved.txt")).unwrap(), "An existing study note.");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn unhealthy_dokuwiki_update_restores_the_original_tree() {
         let root = std::env::temp_dir().join(format!("archivewiki-update-{}", super::random_token()));
         let wiki = root.join("wiki");
@@ -7986,7 +8027,7 @@ mod tests {
         install_starter(&wiki).unwrap();
 
         assert_eq!(std::fs::read_to_string(&home).unwrap(), include_str!("starter/start.txt"));
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "40");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), super::STARTER_VERSION.to_string());
 
         let customized = include_str!("starter/legacy/start_v35.txt").replace(
             "A place to keep what matters",
@@ -8090,7 +8131,7 @@ mod tests {
         );
         assert_eq!(
             std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(),
-            "40"
+            super::STARTER_VERSION.to_string()
         );
         std::fs::remove_dir_all(support).unwrap();
     }
@@ -8116,7 +8157,7 @@ mod tests {
         );
         assert_eq!(
             std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(),
-            "40"
+            super::STARTER_VERSION.to_string()
         );
         std::fs::remove_dir_all(support).unwrap();
     }
@@ -8192,7 +8233,7 @@ mod tests {
                     .unwrap()
                     .contains("Saved Family")
             );
-            assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "40");
+            assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), super::STARTER_VERSION.to_string());
         }
         std::fs::remove_dir_all(support).unwrap();
     }
@@ -8224,7 +8265,7 @@ mod tests {
         assert!(migrated.contains("Keep my introduction and notes."));
         assert!(!migrated.contains("genealogy:chart"));
         assert!(!migrated.contains("Family trees focus"));
-        assert_eq!(std::fs::read_to_string(support.join(".archivewiki-starter")).unwrap(), "40");
+        assert_eq!(std::fs::read_to_string(support.join(".archivewiki-starter")).unwrap(), super::STARTER_VERSION.to_string());
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -8285,7 +8326,7 @@ mod tests {
             .unwrap()
             .contains("[[portfolio:profile|Open your professional profile]]"));
         assert_eq!(std::fs::read_to_string(saved_job).unwrap(), "====== My saved job ======\n");
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "40");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), super::STARTER_VERSION.to_string());
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -8319,7 +8360,7 @@ mod tests {
             .unwrap()
             .contains("====== @@Street address@@ — @@City, state, ZIP@@ ======"));
         assert_eq!(std::fs::read_to_string(saved_residence).unwrap(), "====== My saved residence ======\n");
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "40");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), super::STARTER_VERSION.to_string());
         std::fs::remove_dir_all(support).unwrap();
     }
 
@@ -8347,7 +8388,7 @@ mod tests {
             std::fs::read_to_string(saved_job).unwrap(),
             "====== Acme — Archivist ======\n\n| Employer | Acme |\n| Job title | Archivist |\n"
         );
-        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), "40");
+        assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), super::STARTER_VERSION.to_string());
         std::fs::remove_dir_all(support).unwrap();
     }
 
