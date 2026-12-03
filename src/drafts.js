@@ -35,6 +35,7 @@
     var saving;
     var leaving = false;
     var replaying = false;
+    var clickedSubmitter;
 
     // This editor saves on change. Keep DokuWiki's normal locking and its server-side Save/Cancel cleanup.
     window.keepDraft = true;
@@ -93,16 +94,22 @@
       if (!leaving && editor.value !== savedText) timer = setTimeout(saveUntilCurrent, 300);
     }
 
-    proceed = function (action) {
-      if (leaving) { action(false); return; }
-      leaving = true;
-      saveUntilCurrent().then(function (saved) {
-        if (!saved) return false;
+    async function saveBeforeLeaving() {
+      do {
+        if (!await saveUntilCurrent()) return false;
         var fields = formFields(["id", "sectok"]);
         fields.set("release", "1");
         // A fresh anonymous session needs the old editing lock released to recover the draft right away.
-        return requestDraft(fields).then(function () { return true; }, function () { return true; });
-      }).then(function (saved) {
+        try { await requestDraft(fields); } catch (_) {}
+        // A keystroke may arrive while the release request is in flight.
+      } while (editor.value !== savedText);
+      return true;
+    }
+
+    proceed = function (action) {
+      if (leaving) { action(false); return; }
+      leaving = true;
+      saveBeforeLeaving().then(function (saved) {
         leaving = false;
         action(saved);
       });
@@ -123,6 +130,11 @@
 
     document.addEventListener("click", function (event) {
       if (replaying || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      var button = event.target.closest && event.target.closest("button, input");
+      if (button && button.type === "submit" && button.form) {
+        clickedSubmitter = button;
+        setTimeout(function () { if (clickedSubmitter === button) clickedSubmitter = undefined; }, 0);
+      }
       var link = event.target.closest && event.target.closest("a[href]");
       if (!link || (link.target && link.target !== "_self") || link.hasAttribute("download") || link.getAttribute("href").startsWith("#")) return;
       event.preventDefault();
@@ -133,7 +145,7 @@
     document.addEventListener("submit", function (event) {
       if (replaying || (!saving && editor.value === savedText)) return;
       var submittedForm = event.target;
-      var submitter = event.submitter;
+      var submitter = event.submitter || (clickedSubmitter && clickedSubmitter.form === submittedForm ? clickedSubmitter : null);
       var isSave = submittedForm === form && submitter && submitter.name === "do[save]";
       var isCancel = submittedForm === form && submitter && submitter.name === "do[cancel]";
       event.preventDefault();
@@ -142,8 +154,18 @@
       function submit() {
         replaying = true;
         try {
-          if (submitter) submittedForm.requestSubmit(submitter);
-          else submittedForm.requestSubmit();
+          if (typeof submittedForm.requestSubmit === "function") {
+            if (submitter) submittedForm.requestSubmit(submitter);
+            else submittedForm.requestSubmit();
+          } else if (submitter) {
+            submitter.click();
+          } else {
+            var submitButton = document.createElement("button");
+            submitButton.type = "submit";
+            submitButton.hidden = true;
+            submittedForm.appendChild(submitButton);
+            try { submitButton.click(); } finally { submitButton.remove(); }
+          }
         } finally { replaying = false; }
       }
 

@@ -5507,7 +5507,12 @@ fn check_php(l: &Layout, proxy: &EventLoopProxy<UserEvent>, manual: bool) -> Out
     }
     match prepare_php_update(l, &latest) {
         Ok(staged) => {
-            let _ = proxy.send_event(UserEvent::ApplyPhp { staged, version: latest });
+            let download_dir = staged.parent().map(Path::to_path_buf);
+            if proxy.send_event(UserEvent::ApplyPhp { staged, version: latest }).is_err() {
+                if let Some(download_dir) = download_dir {
+                    discard_update_path(&download_dir);
+                }
+            }
             Outcome::Started
         }
         Err(e) => {
@@ -5550,9 +5555,18 @@ fn php_modules(bin: &Path) -> Option<Vec<String>> {
 
 /// Download + unpack + verify a new PHP build. Touches nothing in the live install.
 fn prepare_php_update(l: &Layout, new_ver: &str) -> Result<PathBuf> {
-    let _ = fs::remove_dir_all(&l.php_updates);
     fs::create_dir_all(&l.php_updates)?;
-    let tgz = l.php_updates.join("php.tgz");
+    let stage = l.php_updates.join(random_token());
+    fs::create_dir(&stage)?;
+    let result = stage_php_update(l, new_ver, &stage);
+    if result.is_err() {
+        discard_update_path(&stage);
+    }
+    result
+}
+
+fn stage_php_update(l: &Layout, new_ver: &str, stage: &Path) -> Result<PathBuf> {
+    let tgz = stage.join("php.tgz");
     curl_file(&php_download_url(new_ver), &tgz)?;
     let digest = match std::env::var("ARCHIVEWIKI_PHP_SHA256") {
         Ok(expected) => expected,
@@ -5564,9 +5578,7 @@ fn prepare_php_update(l: &Layout, new_ver: &str) -> Result<PathBuf> {
     };
     snapshot::verify_sha256(&tgz, &digest)
         .context("the downloaded PHP package failed integrity verification")?;
-    let stage = l.php_updates.join("php-stage");
-    fs::create_dir_all(&stage)?;
-    let st = Command::new("/usr/bin/tar").arg("-xzf").arg(&tgz).arg("-C").arg(&stage).arg("php").status()?;
+    let st = Command::new("/usr/bin/tar").arg("-xzf").arg(&tgz).arg("-C").arg(stage).arg("php").status()?;
     let bin = stage.join("php");
     if !st.success() || !bin.exists() {
         bail!("The download did not contain a php binary.");
@@ -5600,7 +5612,6 @@ fn swap_php(l: &Layout, staged: &Path) -> Result<()> {
         let _ = fs::rename(&prev, &l.php);
         return Err(e.into());
     }
-    let _ = fs::remove_dir_all(&l.php_updates);
     Ok(())
 }
 
@@ -5930,12 +5941,38 @@ fn is_wiki_document(origin: &str, url: &str) -> bool {
 fn leaves_editor(event: &UserEvent) -> bool {
     match event {
         UserEvent::CloseWindow | UserEvent::QuitApp | UserEvent::QuickNote | UserEvent::TodayJournal => true,
+        UserEvent::ApplyUpdate { .. } | UserEvent::ApplyPhp { .. } | UserEvent::RestoreBackup { .. }
+        | UserEvent::WikiCreated(Ok(_)) | UserEvent::StartupWikiCreated(Ok(_))
+        | UserEvent::StartupProfileSelected(Ok(Some(_))) => true,
         UserEvent::StartupAction(action) => action == "menu" || action == "quit",
         UserEvent::Menu(event) => matches!(event.id.0.as_str(),
             "quit" | "startupmenu" | "home" | "back" | "forward" | "reload" |
-            "newwiki" | "importwiki" | "switchwiki" | "restore"),
+            "switchwiki"),
         _ => false,
     }
+}
+
+fn cancel_prepared_navigation(event: &UserEvent, reason: &str) {
+    let details = match event {
+        UserEvent::ApplyUpdate { staging, .. } | UserEvent::ApplyPhp { staged: staging, .. } => {
+            if let Some(download_dir) = staging.parent() {
+                discard_update_path(download_dir);
+            }
+            "The update was canceled. Use Check for Updates to try again.".to_owned()
+        }
+        UserEvent::RestoreBackup { .. } => {
+            "The restore was canceled. You can choose the same backup again.".to_owned()
+        }
+        UserEvent::WikiCreated(Ok(profile)) | UserEvent::StartupWikiCreated(Ok(profile)) => format!(
+            "\"{}\" is ready. Open it later from File → Manage Wikis → Switch Wiki.", profile.name
+        ),
+        UserEvent::StartupProfileSelected(Ok(Some(profile))) => {
+            format!("ArchiveWiki stayed in the current wiki. You can switch to \"{}\" later.", profile.name)
+        }
+        _ => return,
+    };
+    let message = format!("{reason}\n\n{details}");
+    thread::spawn(move || info(&message));
 }
 
 fn unique_path(p: PathBuf) -> PathBuf {
@@ -6064,7 +6101,8 @@ fn restore_flow(l: &Layout, proxy: &EventLoopProxy<UserEvent>) -> Result<()> {
     }
     let name = zip.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let msg = format!(
-        "Restore from \"{name}\"?\n\nArchiveWiki will first save a safety copy of the current archive. Then it will replace your pages, uploaded files, and settings with those in this backup. Any changes made since the backup was created will be removed."
+        "Restore \"{name}\" into \"{}\"?\n\nArchiveWiki will first save a safety copy of this wiki. Restoring replaces its pages, uploaded files, and settings with the ones in this backup and clears unpublished drafts. To keep a draft in the safety copy, cancel and save the page first.",
+        l.profile_name
     );
     let script = format!(
         "display dialog \"{}\" with title \"{APP_NAME}\" buttons {{\"Cancel\", \"Restore\"}} default button \"Cancel\" cancel button \"Cancel\" with icon caution",
@@ -7013,6 +7051,7 @@ fn run() -> Result<()> {
                     "Your latest edit could not be confirmed as a saved draft. Keep editing to save the page or copy your text.",
                     &["Leave Anyway", "Keep Editing"],
                 ).as_deref() != Some("Leave Anyway") {
+                    cancel_prepared_navigation(&action, "You chose to keep editing.");
                     return;
                 }
                 Event::UserEvent(action)
@@ -7020,6 +7059,7 @@ fn run() -> Result<()> {
             Event::UserEvent(action) if leaves_editor(&action) && webview.url().ok().is_some_and(|url|
                 is_wiki_document(&origin, &url)) => {
                 if pending_leave.is_some() {
+                    cancel_prepared_navigation(&action, "ArchiveWiki is finishing another action.");
                     return;
                 }
                 draft_ticket = draft_ticket.wrapping_add(1);
@@ -7145,6 +7185,9 @@ fn run() -> Result<()> {
             Event::UserEvent(UserEvent::ApplyPhp { staged, version }) => {
                 server.stop();
                 let mut result = swap_php(&layout, &staged);
+                if let Some(download_dir) = staged.parent() {
+                    discard_update_path(download_dir);
+                }
                 let mut new_server = None;
                 if result.is_ok() {
                     match start_checked(&layout, port) {
