@@ -52,7 +52,7 @@ jobs:
         run: cargo build --release --locked --verbose
       - name: 3 - Bundle app and dmg
         run: bash scripts/bundle.sh
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         with:
           name: ArchiveWiki-macOS-arm64
           path: dist/ArchiveWiki.dmg
