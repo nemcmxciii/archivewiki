@@ -203,16 +203,17 @@ edited them; anything you changed stays where it is.
 ## WEB Bible study
 
 Open **WEB Bible** from Home. The public-domain WEB Updated 2024 edition is available offline and includes the standard
-66 books plus 15 Deuterocanonical books or sections. Greek Esther and Greek Daniel are listed alongside the standard
-WEB editions.
+66 books plus 15 Deuterocanonical books or sections. The Greek editions of Esther and Daniel are presented in English
+with their Deuterocanonical additions, alongside the standard WEB editions. [World English Bible public-domain notice](https://ebible.org/engwebu/copyright.htm)
 
 - Use **Go to passage** for a chapter (`John 3`), verse (`Jn 3:16`), or range within one chapter (`John 3:16–18`).
   If you already have a chapter open, you can enter just a verse number or range, such as `16–18`. You can also browse by book and chapter.
 - Choose **Study this chapter** or **Study this passage** to open the note for the current chapter, verse, or range. The note links back to the
   passage and provides sections for observations, questions, reflection, and related passages. Selecting the same
-  reference again opens the same note. Use **Save** to keep your writing in the wiki.
-- Browse saved notes from **Bible Study Notes**. Add topic tags after `bible-study` in a note to organize studies by
-  subject. If you want structured fields and filters, follow the optional **Set up the study fields** instructions.
+  reference again opens the same note. Use **Recover draft** if there is unfinished writing, or **Save** to keep your writing in the wiki.
+- Open **Study notes** to browse saved notes or choose **Create a topic note** for a subject that spans several passages.
+  Add topic tags after `bible-study` in a note to organize studies by subject. Guided sections work immediately. To add
+  structured fields and filters, follow **Set up the study fields**.
 
 ## Search
 **View → Search Archive** (⌘K) jumps to the wiki's search box (or to the search page if the current page has none). Search stays inside the app:
@@ -272,7 +273,7 @@ Run `python3 scripts/generate-branding.py` to regenerate the stock icon and the 
 
 ## Development and validation
 
-From the repository root on a supported Mac with the build tools and Node.js installed:
+From the repository root on a supported Mac with the build tools, Node.js, and Python 3 installed:
 
 ```bash
 bash scripts/fetch-deps.sh
@@ -284,6 +285,8 @@ bash scripts/test-router.sh
 bash scripts/test-drafts.sh
 node --test scripts/test-editor-drafts.cjs
 node --test scripts/test-bible-references.cjs
+node --test scripts/test-bible-study.cjs
+node --test scripts/test-bible-note-links.cjs
 python3 scripts/generate-bible-catalog.py --check
 resources/php -l src/router.php
 bash scripts/bundle.sh
@@ -292,8 +295,9 @@ bash scripts/bundle.sh
 `scripts/test-genealogy.php` checks the Genealogy workflows, and `scripts/test-awportfolio.php` checks Portfolio record summaries.
 `scripts/test-router.sh` exercises session protection and the password-reset exception. `scripts/test-drafts.sh` checks that drafts
 survive a server relaunch and can be recovered, saved, or discarded. `scripts/test-editor-drafts.cjs` checks the editor's draft
-behavior. The build workflow runs these checks before packaging. The router is compiled into the app. Rebuild and install the new
-app to apply any router changes.
+behavior. `scripts/test-bible-references.cjs` covers passage lookup. The catalog check verifies that it reflects the bundled
+books and chapters. The Bible study tests cover new drafts and links to existing notes. The build workflow runs these checks
+before packaging. Rebuild and install the app to apply changes to the embedded router, reader, or starter pages.
 
 ## Notes
 - Plugins/templates can be installed from the DokuWiki admin UI or by dropping them in `wiki/lib/plugins/`.
@@ -302,4 +306,4 @@ app to apply any router changes.
 - PHP: a static build made by the **Build PHP** workflow (static-php-cli, 8.3 line, includes `pdo_sqlite` for the sqlite/struct plugins).
   The build script downloads the pinned version from this repo's Releases. Run the workflow to publish a newer build, then update
   `dependencies.lock` to select it. The repo must be public for the app and build script to download the release.
-- ArchiveWiki's in-app updater handles DokuWiki and PHP. To update the macOS app itself, install a new DMG.
+- ArchiveWiki's in-app updater handles DokuWiki and PHP. To update the macOS app itself, replace it in Applications with a newer build.
