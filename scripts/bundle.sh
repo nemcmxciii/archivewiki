@@ -11,6 +11,7 @@ rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp target/release/archivewiki "$APP/Contents/MacOS/"
 cp resources/php "$APP/Contents/Resources/php"
 cp -R resources/dokuwiki "$APP/Contents/Resources/dokuwiki"
+cp THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 # Curated DokuWiki plugins (copied into the wiki once on first launch)
 mkdir -p "$APP/Contents/Resources/plugins"
 cp -R vendor/plugins/. "$APP/Contents/Resources/plugins/"

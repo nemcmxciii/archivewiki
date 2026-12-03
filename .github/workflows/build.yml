@@ -24,6 +24,8 @@ jobs:
           bash -n "Build ArchiveWiki.command"
       - name: Verify lockfile
         run: cargo test --locked
+      - name: Test draft editor
+        run: node --test scripts/test-editor-drafts.cjs
       - name: Check formatting
         run: rustfmt --edition 2021 --check src/archive.rs src/snapshot.rs
       - name: Run Clippy

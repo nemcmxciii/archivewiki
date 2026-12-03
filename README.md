@@ -76,7 +76,7 @@ When updating DokuWiki, refresh the lockfile, vendored tar, and `dependencies.sh
   little time. The context-aware screen offers **Create your first wiki** or **Import a backup** on first launch; afterwards it
   adapts to the local profiles to continue with the active wiki, open another, resume setup, create, or import. Opening a wiki
   prompts for sign-in only if its access policy requires it. Hosted DokuWiki sites are not supported.
-- First setup guides you through creating your administrator account and choosing who can read or edit. It uses the wiki name you already chose and offers a first note after setup and sign-in. After setup, ArchiveWiki removes `install.php` on the next launch and applies offline-friendly defaults (no DokuWiki update check, plain `doku.php?id=` URLs). **Wiki pages and media live in each profile's `wiki/data/` folder.**
+- Guided setup helps you create a wiki account and choose who can read or edit. It uses the wiki name you already chose when one is available and offers to start your first note after setup. After setup, ArchiveWiki removes `install.php` on the next launch and applies offline-friendly defaults (no DokuWiki update check, plain `doku.php?id=` URLs). **Wiki pages and media live in each profile's `wiki/data/` folder.**
 - **File → Manage Wikis** lets you create, import, switch, and rename wikis, or delete an inactive custom wiki. Deletion permanently removes that wiki's pages and settings, but keeps its existing backup archives in Documents. The built-in Default Wiki is protected, and you must switch away from a wiki before deleting it. Renaming also updates its backup folder. Only one wiki is open at a time; switching reopens the app, and each wiki has separate DokuWiki login sessions and recent pages.
 - The original wiki remains at `~/Library/Application Support/ArchiveWiki/wiki/`; additional profile data is stored under `~/Library/Application Support/ArchiveWiki/wikis/`. App-wide preferences and the PHP runtime are shared.
 - A bundled DokuWiki upgrade refreshes core files while retaining existing `data/` files. ArchiveWiki's branding and starter
@@ -96,15 +96,15 @@ When updating DokuWiki, refresh the lockfile, vendored tar, and `dependencies.sh
 
 ## Access and passwords
 
-DokuWiki requires an administrator account during setup, even if ordinary reading does not require a password. Guided setup
-defaults to **Closed Wiki**. You can choose any of the three access policies:
+Guided setup creates an administrator account by default and asks **Who can use this wiki?** The default is **Sign in to read or edit**.
 
-- **Open Wiki:** anyone using ArchiveWiki on this Mac can read, edit, and upload without signing in.
-- **Public Wiki:** anyone can read; registered users must sign in to edit or upload. This is the recommended option for
-  password-free reading with protected editing.
-- **Closed Wiki:** only registered users can read, edit, and upload.
+- **Sign in to read or edit** (Closed Wiki) requires a wiki account for reading, editing, and uploading.
+- **Anyone can read. Sign in to edit.** (Public Wiki) lets anyone using ArchiveWiki on this Mac read pages. Editing and uploading require a wiki account.
+- **Anyone can read or edit** (Open Wiki) allows reading, editing, and uploading without signing in.
 
-Open Wiki also permits anonymous edits and uploads. Licensing, self-registration, and optional anonymous usage reporting are in the advanced setup settings. Usage reporting starts off.
+To set up a wiki without an account, open **Account options** and clear **Require wiki accounts**. Anyone using ArchiveWiki on this Mac
+can then read or change pages. Licensing, self-registration, and optional anonymous usage reporting are in the advanced setup settings.
+Usage reporting starts off.
 These policies control access inside DokuWiki; ArchiveWiki still listens only on this Mac, not on the local network or
 the public internet. Password-reset email links open in the default browser only while ArchiveWiki is running. Email
 delivery itself depends on the wiki's mail configuration.
@@ -131,20 +131,22 @@ exactly match a known, unmodified earlier bundled version. Removing a plugin is 
 Third-party extensions can be updated through DokuWiki's Extension Manager, which requires internet access. ArchiveWiki's bundled
 project plugins receive updates with the app.
 Not bundled on purpose: *dw2pdf* (adds ~45 MB; use File → Print → Save as PDF instead) and *graphviz* (needs the separate `dot` program).
-See [third-party notices](THIRD_PARTY_NOTICES.md) for sources and licenses. Automated checks cover the bundled Genealogy and
-Portfolio workflows. Use **Admin → Extension Manager** to inspect your installed extensions.
+See [third-party notices](THIRD_PARTY_NOTICES.md) for sources and licenses. The notice also ships in
+`ArchiveWiki.app/Contents/Resources/`. Automated checks cover the bundled Genealogy and Portfolio workflows. Use
+**Admin → Extension Manager** to inspect your installed extensions.
 
 ## Backups
 - For everyday use, open **File → Back Up & Restore**:
   - **Back Up Now** saves a copy of the active wiki's pages, media, and settings as a zip in `~/Documents/ArchiveWiki Backups/`. Additional wikis use a named subfolder there; the existing default wiki keeps using the original folder.
   - **Back Up Automatically (Daily)** is on by default for each wiki. It runs while the app is open and keeps the newest 10 automatic backups per wiki.
   - **Restore from Backup…** lets you choose a backup zip. It checks the file, rejects unsafe paths and
-  symbolic links, asks you to confirm, saves your current wiki as a `pre-restore` backup, stages the archive, then replaces `data/`
+  symbolic links, names the destination wiki in the confirmation, saves it as a `pre-restore` backup, stages the archive, then replaces `data/`
   and `conf/` together before restarting the server. If staging or replacement fails, the previous folders are put back.
   (The data and configuration that were replaced are kept with that wiki's profile until the next restore.)
 - Older automatic backups are removed; manual and safety backups made before updates/restores are never deleted automatically.
 - **Snapshots & Verification (Advanced)** is for checking file integrity with checksums; it is optional for everyday backups. Snapshots can also be restored.
 - Backups are plain zips on your own disk; turn on FileVault if you want them encrypted at rest.
+- Save a page to include its current text in backups and snapshots. Unpublished drafts are held in the wiki's cache, which both exclude.
 
 ## App lock (optional)
 File → **Require Touch ID or Password** turns it on (it tests the prompt first, so you can't lock yourself out). When on:
@@ -210,10 +212,10 @@ window, even while the app lock is on.
 ## Quick capture
 - **File → New Note** (⇧⌘N) opens DokuWiki's editor on a new, timestamped page in the Journal (`journal:note_<date>_<time>`); rename or move it later.
 - **File → Today's Journal Entry** (⇧⌘J) opens today's page in the Journal (`journal:<date>`) in the editor, from the journal template.
-- The Journal page includes short prompts organized by category. Choose **Use this prompt** to open today's entry with the prompt added to the editor, or save your own prompts under a category. Custom prompts are stored locally in this Mac's browser storage and kept separate for each wiki.
+- The Journal page includes short prompts organized by category. Choose **Use this prompt** to open today's entry and add the prompt below any existing text. You can also save your own prompts under a category. Custom prompts are stored locally in this Mac's browser storage and kept separate for each wiki.
 - **Global shortcut ⌃⌥⌘N** does the same as New Note even while another app is in front (toggle in the File menu). If macOS or another
   app already uses that combination, it's silently skipped. While the app is locked, the shortcut does nothing.
-- While editing, **Draft saved** confirms ArchiveWiki has saved your current page text as an unpublished draft. ArchiveWiki checks the draft when you close the window or navigate from the editor with actions such as **New Note**, **Home**, or **Wiki Menu**. To pick up again, go to **Home → Resume a draft** and select **Recover draft**. **Save** publishes the page and clears its draft. **Cancel** discards it.
+- While editing, **Draft saved** confirms ArchiveWiki has saved your current page text as an unpublished draft. ArchiveWiki checks the draft when you close the window or navigate from the editor with actions such as **New Note**, **Home**, or **Wiki Menu**. When a draft is available, open it from **Resume a draft** on Home and select **Recover draft**. **Save** publishes the page and clears its draft. **Cancel** discards it.
 - **Simple writing view** brings common formatting controls together and hides the full editing toolbar. You can switch views at any time. Both views edit the same page text, including its DokuWiki formatting marks.
 
 ## Theme and dark mode
@@ -260,7 +262,7 @@ Run `python3 scripts/generate-branding.py` to regenerate the stock icon and the 
 
 ## Development and validation
 
-From the repository root on a supported Mac:
+From the repository root on a supported Mac with the build tools and Node.js installed:
 
 ```bash
 bash scripts/fetch-deps.sh
@@ -269,14 +271,17 @@ bash scripts/fetch-deps.sh
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 bash scripts/test-router.sh
+bash scripts/test-drafts.sh
+node --test scripts/test-editor-drafts.cjs
 resources/php -l src/router.php
 bash scripts/bundle.sh
 ```
 
 `scripts/test-genealogy.php` checks the Genealogy workflows, and `scripts/test-awportfolio.php` checks Portfolio record summaries.
-`scripts/test-router.sh` exercises the loopback router's normal session protection and password-reset exception. The build workflow
-runs these checks before packaging. The bundled router is compiled into the app, so source changes do not affect an already-installed copy:
-rebuild the `.app`/`.dmg` and replace the old app to use them.
+`scripts/test-router.sh` exercises session protection and the password-reset exception. `scripts/test-drafts.sh` checks that drafts
+survive a server relaunch and can be recovered, saved, or discarded. `scripts/test-editor-drafts.cjs` checks the editor's draft
+behavior. The build workflow runs these checks before packaging. The router is compiled into the app. Rebuild and install the new
+app to apply any router changes.
 
 ## Notes
 - Plugins/templates can be installed from the DokuWiki admin UI or by dropping them in `wiki/lib/plugins/`.
