@@ -206,10 +206,14 @@ Open **WEB Bible** from Home. The public-domain WEB Updated 2024 edition is avai
 66 books plus 15 Deuterocanonical books or sections. The Greek editions of Esther and Daniel are presented in English
 with their Deuterocanonical additions, alongside the standard WEB editions. [World English Bible public-domain notice](https://ebible.org/engwebu/copyright.htm)
 
+- Read in a shorter, left-aligned column. Where the bundled text matches the publisher’s layout, prose follows paragraphs,
+  poetry follows its indented lines and stanza breaks, and existing acrostic labels become headings. Customized chapters
+  keep their text and paragraph structure. Use **View → Page Size** to enlarge the page up to 200%.
+- Use Tab and Enter to jump to **Chapter text** or **Translation notes** when present. Each translation note links back to its reference.
 - Use **Go to passage** for a chapter (`John 3`), verse (`Jn 3:16`), or range within one chapter (`John 3:16–18`).
   If you already have a chapter open, you can enter just a verse number or range, such as `16–18`. You can also browse by book and chapter.
-- Choose **Study this chapter** or **Study this passage** to open the note for the current chapter, verse, or range. The note links back to the
-  passage and provides sections for observations, questions, reflection, and related passages. Selecting the same
+- Choose **Study this chapter** or use **Study this passage** below the text block at the end of your selection. The note links back to the
+  passage by its verse anchor and provides sections for observations, questions, reflection, and related passages. Selecting the same
   reference again opens the same note. Use **Recover draft** if there is unfinished writing, or **Save** to keep your writing in the wiki.
 - Open **Study notes** to browse saved notes or choose **Create a topic note** for a subject that spans several passages.
   Add topic tags after `bible-study` in a note to organize studies by subject. Guided sections work immediately. To add
@@ -287,7 +291,10 @@ node --test scripts/test-editor-drafts.cjs
 node --test scripts/test-bible-references.cjs
 node --test scripts/test-bible-study.cjs
 node --test scripts/test-bible-note-links.cjs
+node --test scripts/test-bible-reading.cjs
+node --test scripts/test-bible-translation-notes.cjs
 python3 scripts/generate-bible-catalog.py --check
+python3 scripts/generate-bible-layout.py --check
 resources/php -l src/router.php
 bash scripts/bundle.sh
 ```
@@ -295,9 +302,13 @@ bash scripts/bundle.sh
 `scripts/test-genealogy.php` checks the Genealogy workflows, and `scripts/test-awportfolio.php` checks Portfolio record summaries.
 `scripts/test-router.sh` exercises session protection and the password-reset exception. `scripts/test-drafts.sh` checks that drafts
 survive a server relaunch and can be recovered, saved, or discarded. `scripts/test-editor-drafts.cjs` checks the editor's draft
-behavior. `scripts/test-bible-references.cjs` covers passage lookup. The catalog check verifies that it reflects the bundled
-books and chapters. The Bible study tests cover new drafts and links to existing notes. The build workflow runs these checks
+behavior. `scripts/test-bible-references.cjs` covers passage lookup. The catalog and layout checks verify the bundled books,
+chapters, and reading metadata. The Bible study tests cover drafts, links, and chapter formatting. The build workflow runs these checks
 before packaging. Rebuild and install the app to apply changes to the embedded router, reader, or starter pages.
+
+To regenerate reading metadata offline, run `python3 scripts/generate-bible-layout.py /path/to/WEB.zip`. The generator verifies
+the checksum of the USFX file inside the archive against the bundled edition. The publisher’s current download may be a newer edition. The layout
+check uses the metadata already in the repository.
 
 ## Notes
 - Plugins/templates can be installed from the DokuWiki admin UI or by dropping them in `wiki/lib/plugins/`.

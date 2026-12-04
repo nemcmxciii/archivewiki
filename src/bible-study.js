@@ -28,7 +28,7 @@
   function verseMarkers(page) {
     const markers = new Map();
     let separatorCount = 0;
-    for (const element of page.querySelectorAll('hr, p strong')) {
+    for (const element of page.querySelectorAll('hr, p strong, li strong')) {
       if (element.tagName === 'HR') separatorCount++;
       if (separatorCount > 1) break;
       if (separatorCount !== 1 || element.tagName !== 'STRONG') continue;
@@ -104,7 +104,7 @@
     }
   }
 
-  function installPassageTools(page, current) {
+  function installPassageTools(page, current, chapterText, translationNotes) {
     const markers = current?.chapter ? verseMarkers(page) : new Map();
     const tools = document.createElement('section');
     tools.className = 'aw-bible-study';
@@ -135,6 +135,8 @@
     const study = current?.chapter ? link('Study this chapter', studyNoteUrl(current)) : null;
     if (study) actions.append(study);
     actions.append(notesLink);
+    if (chapterText) actions.append(link('Chapter text', `#${chapterText.id}`, 'aw-bible-skip'));
+    if (translationNotes) actions.append(link('Translation notes', `#${translationNotes.id}`, 'aw-bible-skip'));
     tools.append(form, actions);
     const title = page.querySelector('h1');
     if (title) title.after(tools);
@@ -160,7 +162,9 @@
         const marker = markers.get(first);
         selectedLink = link('Study this passage', study.href, 'aw-bible-inline-study');
         selectedLink.setAttribute('aria-label', `Study ${references.format(reference)}`);
-        marker.after(selectedLink);
+        const endMarker = markers.get(last);
+        const block = endMarker.closest('.aw-bible-stanza, .aw-bible-list') || endMarker.closest('p');
+        if (block) block.after(selectedLink);
         if (focus) {
           marker.focus({ preventScroll: true });
           marker.scrollIntoView({ block: 'center' });
@@ -171,6 +175,8 @@
 
     function applyFragment() {
       if (!current?.chapter) return;
+      if (/^#fnt?__[1-9][0-9]*$/.test(location.hash) ||
+          [chapterText, translationNotes].some(target => target && location.hash === `#${target.id}`)) return;
       select(current, false);
       const hash = location.hash.match(/^#verse_([1-9][0-9]{0,2})(?:_([1-9][0-9]{0,2}))?$/);
       if (!hash) {
@@ -239,7 +245,11 @@
     style.textContent = __ARCHIVEWIKI_BIBLE_STYLES__;
     document.head.append(style);
     existingNoteLinks(page, current);
-    if (id !== notes) installPassageTools(page, current);
+    if (id !== notes) {
+      const chapterText = current?.chapter ? window.archivewikiBibleReading?.(page, id) : null;
+      const translationNotes = current?.chapter ? window.archivewikiBibleTranslationNotes?.(page) : null;
+      installPassageTools(page, current, chapterText, translationNotes);
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initialize, { once: true });
