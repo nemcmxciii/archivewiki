@@ -20,8 +20,10 @@ A quiet place to read and study the World English Bible (WEB). This edition incl
 
 ===== Study with ArchiveWiki =====
 
-  * Use **Go to passage** for a chapter, verse, or range within one chapter, such as ''John 3:16–18''. Within a chapter, you can also enter just the verse or range. You can browse by book and chapter and use Previous and Next to keep reading.
-  * Use **Study this chapter** or **Study this passage** to open a note with a link back to the text. Save the note to keep your writing.
+  * Use **Go to passage** for a chapter, verse, or range within one chapter. Examples stay visible while you type. Try ''John 3:16–18'', ''Jude 5'', or just ''16–18'' while reading John 3. You can also browse by book and chapter.
+  * Use **Previous chapter** or **Next chapter** near the top to keep reading. Open **Chapter outline** where available to jump to a section, such as a stanza heading in Psalm 119.
+  * Select **Chapter text** or **Translation notes** to jump to that part of the page. Each translation note links back to the text, and the passage stays selected even if you reload at a note. In the Mac menu bar, open **View → Page Size** to enlarge the page.
+  * Use **Study this chapter** to open a chapter note or choose the study link that names your selected passage, such as **Study John 3:16–18**. Save the note to keep your writing. Each note links back to its passage.
   * [[bible:notes:start|Open Bible study notes]], [[bible:notes:topics|browse by topic]], or [[bible:notes:entry:new|create a topic note]].
   * Use [[bible:notes:setup|one-time setup]] if you want structured fields and filters.
   * Use ArchiveWiki search to look for words and phrases in the translation.

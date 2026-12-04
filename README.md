@@ -210,11 +210,16 @@ with their Deuterocanonical additions, alongside the standard WEB editions. [Wor
   poetry follows its indented lines and stanza breaks, and existing acrostic labels become headings. Customized chapters
   keep their text and paragraph structure. Use **View → Page Size** to enlarge the page up to 200%.
 - Use Tab and Enter to jump to **Chapter text** or **Translation notes** when present. Each translation note links back to its reference.
+  Your passage stays selected when you follow an in-page link, including if you reload the page at a translation note.
+- Open **Chapter outline** where available to jump to a section, such as an acrostic heading in Psalm 119.
+  **Previous chapter** and **Next chapter** near the top name the destination and let you continue in the same book.
 - Use **Go to passage** for a chapter (`John 3`), verse (`Jn 3:16`), or range within one chapter (`John 3:16–18`).
-  If you already have a chapter open, you can enter just a verse number or range, such as `16–18`. You can also browse by book and chapter.
-- Choose **Study this chapter** or use **Study this passage** below the text block at the end of your selection. The note links back to the
-  passage by its verse anchor and provides sections for observations, questions, reflection, and related passages. Selecting the same
-  reference again opens the same note. Use **Recover draft** if there is unfinished writing, or **Save** to keep your writing in the wiki.
+  Examples stay visible as you type. In a book with one chapter, you can write `Jude 5` for Jude 1:5.
+  If a chapter is open, you can enter just a verse or range, such as `16–18`. You can also browse by book and chapter.
+- Choose **Study this chapter** or select the study link that names your passage, such as **Study John 3:16–18**.
+  The same action is available in the **Selected passage** box immediately before the first selected verse.
+  The note links back to its passage and has sections for observations, questions, reflection, and related passages.
+  Choosing the same reference opens the same note. Use **Recover draft** to restore unfinished writing, or **Save** to keep it in the wiki.
 - Open **Study notes** to browse saved notes or choose **Create a topic note** for a subject that spans several passages.
   Add topic tags after `bible-study` in a note to organize studies by subject. Guided sections work immediately. To add
   structured fields and filters, follow **Set up the study fields**.

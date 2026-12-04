@@ -1210,7 +1210,7 @@ fn update_theme_cache_seed(wiki: &Path) -> std::io::Result<()> {
 }
 
 // Starter structure, installed on first run; new pages are added and untouched built-in pages may be refreshed.
-const STARTER_VERSION: u32 = 42;
+const STARTER_VERSION: u32 = 43;
 const GENEALOGY_TEMPLATE_V36: &str = concat!(
     "====== @!!PAGE@ ======\n\n",
     "<person>\n",
@@ -4404,6 +4404,22 @@ fn install_starter(wiki: &Path) -> Result<()> {
     if have >= STARTER_VERSION {
         return Ok(());
     }
+    if have < 42 {
+        install_starter_through_v42(wiki)?;
+    }
+    starter::replace_if_unchanged(
+        wiki,
+        &[(
+            "data/pages/bible/start.txt",
+            include_str!("starter/legacy/bible_study_start_v42.txt"),
+            include_str!("starter/bible/start.txt"),
+        )],
+    );
+    fs::write(&marker, STARTER_VERSION.to_string())?;
+    Ok(())
+}
+
+fn install_starter_through_v42(wiki: &Path) -> Result<()> {
     starter::replace_if_unchanged(
         wiki,
         &[
@@ -4853,7 +4869,6 @@ fn install_starter(wiki: &Path) -> Result<()> {
     }
     starter::write_missing(wiki, STARTER);
     starter::write_missing(wiki, deuterocanon::PAGES);
-    fs::write(&marker, STARTER_VERSION.to_string())?;
     Ok(())
 }
 
@@ -7653,6 +7668,41 @@ mod tests {
                 let expected = if customized { format!("{previous}\nMy reference list.\n") } else { refreshed.to_owned() };
                 assert_eq!(std::fs::read_to_string(wiki.join(path)).unwrap(), expected);
             }
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn bible_reader_help_upgrade_refreshes_only_the_stock_guide() {
+        let root = std::env::temp_dir().join(format!("archivewiki-bible-reader-help-{}", super::random_token()));
+        let stock_guide = include_str!("starter/legacy/bible_study_start_v42.txt");
+        let refreshed_guide = include_str!("starter/bible/start.txt");
+        let custom_guide = format!("{stock_guide}\nMy reference list.\n");
+
+        for (name, original, expected) in [
+            ("stock", Some(stock_guide), Some(refreshed_guide)),
+            ("custom", Some(custom_guide.as_str()), Some(custom_guide.as_str())),
+            ("deleted", None, None),
+        ] {
+            let wiki = root.join(name);
+            let guide = wiki.join("data/pages/bible/start.txt");
+            let unrelated = wiki.join("data/pages/genealogy/chart.txt");
+            std::fs::create_dir_all(guide.parent().unwrap()).unwrap();
+            std::fs::create_dir_all(unrelated.parent().unwrap()).unwrap();
+            if let Some(original) = original {
+                std::fs::write(&guide, original).unwrap();
+            }
+            std::fs::write(&unrelated, "My recreated chart page.").unwrap();
+            std::fs::write(wiki.join(".archivewiki-starter"), "42").unwrap();
+
+            install_starter(&wiki).unwrap();
+
+            match expected {
+                Some(expected) => assert_eq!(std::fs::read_to_string(&guide).unwrap(), expected),
+                None => assert!(!guide.exists()),
+            }
+            assert_eq!(std::fs::read_to_string(&unrelated).unwrap(), "My recreated chart page.");
+            assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), super::STARTER_VERSION.to_string());
         }
         std::fs::remove_dir_all(root).unwrap();
     }

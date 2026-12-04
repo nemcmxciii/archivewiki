@@ -9,10 +9,25 @@ const catalog = readFileSync(path.join(root, 'bible-layout.json'), 'utf8');
 const source = readFileSync(path.join(root, 'bible-reading.js'), 'utf8').replace('__ARCHIVEWIKI_BIBLE_LAYOUT__', catalog);
 const window = {};
 const Node = { ELEMENT_NODE: 1, TEXT_NODE: 3 };
-vm.runInNewContext(source.replace('window.archivewikiBibleReading = install;',
-  'window.readingTest = { physicalLines, fingerprint };'), { window, Node, TextEncoder });
+const document = {
+  createElement: tag => ({
+    tag,
+    attrs: {},
+    children: [],
+    append(...nodes) { this.children.push(...nodes); },
+    get firstChild() { return this.children[0]; },
+    setAttribute(name, value) { this.attrs[name] = value; },
+  }),
+};
+const books = readFileSync(path.join(root, 'bible-catalog.json'), 'utf8');
+const references = readFileSync(path.join(root, 'bible-references.js'), 'utf8')
+  .replace('__ARCHIVEWIKI_BIBLE_CATALOG__', books);
+vm.runInNewContext(references, { window });
+const instrumented = source.replace('window.archivewikiBibleReading = install;',
+  'window.readingTest = { physicalLines, fingerprint, chapterLinks, chapterOutline };');
+vm.runInNewContext(instrumented, { window, Node, TextEncoder, document, URLSearchParams });
 
-const { physicalLines, fingerprint } = window.readingTest;
+const { physicalLines, fingerprint, chapterLinks, chapterOutline } = window.readingTest;
 const text = data => ({ nodeType: Node.TEXT_NODE, data });
 const element = (tag, children, className = '') => ({
   nodeType: Node.ELEMENT_NODE,
@@ -43,4 +58,34 @@ test('selected layouts retain separate prose, poetry, and acrostics from the pub
   assert.match(layout['psalms:119'][1], /a[12]+a/);
   assert.match(layout['mark:1'][1], /^pp12/);
   assert.match(layout['john:3'][1], /^p+$/);
+});
+
+test('adjacent chapter links identify the destination and stop at the book boundaries', () => {
+  const links = chapterLinks('bible:john:3');
+  assert.equal(links.attrs['aria-label'], 'Adjacent chapters');
+  assert.deepEqual(links.children.map(link => [link.rel, link.textContent, link.href]), [
+    ['prev', 'Previous chapter – John 2', '/doku.php?id=bible%3Ajohn%3A2'],
+    ['next', 'Next chapter – John 4', '/doku.php?id=bible%3Ajohn%3A4'],
+  ]);
+  assert.deepEqual(chapterLinks('bible:john:1').children.map(link => link.rel), ['next']);
+  assert.deepEqual(chapterLinks('bible:john:21').children.map(link => link.rel), ['prev']);
+  assert.equal(chapterLinks('bible:jude:1'), null);
+});
+
+test('the disclosure links to focusable headings without replacing the selected passage in the URL', () => {
+  const headings = [{ textContent: 'ALEPH' }, { textContent: ' BETH  ' }];
+  const outline = chapterOutline({ querySelectorAll: () => headings });
+  assert.equal(outline.tag, 'details');
+  assert.equal(outline.children[0].textContent, 'Chapter outline');
+  const pageUrl = 'http://localhost/doku.php?id=bible%3Apsalms%3A119&passage=9-16';
+  const links = outline.children[1].children.map(item => item.firstChild);
+  assert.deepEqual(links.map(link => link.textContent), ['ALEPH', 'BETH']);
+  for (let index = 0; index < headings.length; index++) {
+    const heading = headings[index];
+    const target = new URL(links[index].href, pageUrl);
+    assert.equal(target.hash, `#${heading.id}`);
+    assert.equal(heading.tabIndex, -1);
+    assert.equal(target.searchParams.get('passage'), '9-16');
+  }
+  assert.equal(chapterOutline({ querySelectorAll: () => [headings[0]] }), null);
 });

@@ -1,6 +1,7 @@
 (function () {
   const references = window.archivewikiBibleReferences;
   const notes = 'bible:notes:start';
+  const passageParam = 'aw-passage';
 
   function chapterId(reference) {
     return `bible:${reference.book.id}:${reference.chapter ?? 'start'}`;
@@ -38,13 +39,40 @@
       const last = Number(match[2] || match[1]);
       if (last > 999 || last < first) continue;
       if (!element.id) element.id = `verse_${first}`;
-      element.tabIndex = -1;
       element.classList.add('aw-bible-verse');
       for (let verse = first; verse <= last; verse++) {
         if (!markers.has(verse)) markers.set(verse, element);
       }
     }
     return markers;
+  }
+
+  function rangeFromLocation(current, value) {
+    const range = value?.match(/^([1-9][0-9]{0,2})(?:_([1-9][0-9]{0,2}))?$/);
+    if (!range) return null;
+    return { ...current, firstVerse: Number(range[1]), lastVerse: Number(range[2] || range[1]) };
+  }
+
+  function hasRange(markers, reference) {
+    return markers.has(reference.firstVerse) && markers.has(reference.lastVerse);
+  }
+
+  function missingVerseMessage(markers, reference) {
+    const chapter = references.format({ ...reference, firstVerse: null });
+    const available = references.formatVerseRanges(markers.keys());
+    if (!available) return `No numbered verses were found in ${chapter}. Try opening the chapter without a verse number.`;
+    return `That verse or range is unavailable. In ${chapter}, choose from verses ${available}.`;
+  }
+
+  async function loadVerseMarkers(destination, signal) {
+    const response = await fetch(pageUrl(destination), { signal, mode: 'same-origin', cache: 'no-store' });
+    if (!response.ok) throw new Error('The chapter did not load.');
+    // Read the rendered verses without loading the destination's scripts or media.
+    const template = document.createElement('template');
+    template.innerHTML = await response.text();
+    const page = template.content.querySelector('#dokuwiki__content .page');
+    if (!page || template.content.getElementById('dw__login')) throw new Error('The chapter is unavailable.');
+    return verseMarkers(page);
   }
 
   function addStudyNoteReference() {
@@ -118,8 +146,12 @@
     const input = document.createElement('input');
     input.id = label.htmlFor;
     input.autocomplete = 'off';
-    input.setAttribute('aria-describedby', 'aw-bible-passage-status');
-    input.placeholder = current?.chapter ? 'John 3:16 or 16–18' : 'John 3:16 or Psalm 23';
+    input.setAttribute('aria-describedby', 'aw-bible-passage-help aw-bible-passage-status');
+    const help = document.createElement('p');
+    help.id = 'aw-bible-passage-help';
+    help.textContent = current?.chapter
+      ? 'Try John 3:16 or enter a range in this chapter, such as 16–18.'
+      : 'Try John 3:16–18, Psalm 23, or Jude 5.';
     const submit = document.createElement('button');
     submit.type = 'submit';
     submit.textContent = 'Go';
@@ -128,7 +160,7 @@
     status.id = 'aw-bible-passage-status';
     status.setAttribute('role', 'status');
     status.setAttribute('aria-atomic', 'true');
-    form.append(label, controls, status);
+    form.append(label, help, controls, status);
     const actions = document.createElement('div');
     actions.className = 'aw-bible-actions';
     const notesLink = link('Study notes', pageUrl(notes));
@@ -142,87 +174,167 @@
     if (title) title.after(tools);
     else page.prepend(tools);
 
-    let selectedLink;
+    let selection;
+    let displayedRange;
+    let observedLocation;
+    let pendingNavigation;
+
+    function clearFeedback() {
+      status.textContent = '';
+      input.removeAttribute('aria-invalid');
+    }
+
+    function showError(message) {
+      status.textContent = message;
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
+    }
+
+    function cancelNavigation() {
+      pendingNavigation?.abort();
+      pendingNavigation = null;
+    }
+
     function select(reference, focus) {
       const first = reference.firstVerse;
       const last = reference.lastVerse;
-      if (first && (!markers.has(first) || !markers.has(last))) {
-        status.textContent = 'One of those verse numbers is missing from this WEB chapter. Try a different verse.';
-        return false;
-      }
-      status.textContent = '';
-      input.removeAttribute('aria-invalid');
-      if (!study) return true;
-      if (selectedLink) selectedLink.remove();
+      if (!study) return;
+      displayedRange = fragment(reference);
+      selection?.remove();
       for (const marker of new Set(markers.values())) marker.classList.remove('aw-bible-selected');
       study.href = studyNoteUrl(reference);
-      study.textContent = first ? `Study ${references.format(reference)}` : 'Study this chapter';
+      input.value = first || focus ? references.format(reference) : '';
+      study.textContent = first ? `Study ${input.value}` : 'Study this chapter';
       if (first) {
         for (let verse = first; verse <= last; verse++) markers.get(verse)?.classList.add('aw-bible-selected');
         const marker = markers.get(first);
-        selectedLink = link('Study this passage', study.href, 'aw-bible-inline-study');
-        selectedLink.setAttribute('aria-label', `Study ${references.format(reference)}`);
-        const endMarker = markers.get(last);
-        const block = endMarker.closest('.aw-bible-stanza, .aw-bible-list') || endMarker.closest('p');
-        if (block) block.after(selectedLink);
-        if (focus) {
-          marker.focus({ preventScroll: true });
-          marker.scrollIntoView({ block: 'center' });
-        }
+        const summary = document.createElement('strong');
+        summary.id = 'aw-bible-selection-label';
+        summary.textContent = `Selected passage ${input.value}`;
+        selection = document.createElement('span');
+        selection.className = 'aw-bible-selection';
+        selection.tabIndex = -1;
+        selection.setAttribute('role', 'group');
+        selection.setAttribute('aria-labelledby', summary.id);
+        selection.append(summary, link(study.textContent, study.href, 'aw-bible-inline-study'));
+        marker.before(selection);
+        if (!focus) return;
+        selection.focus({ preventScroll: true });
+        selection.scrollIntoView({ block: 'center' });
       } else if (focus) input.focus();
-      return true;
     }
 
-    function applyFragment() {
+    function rememberPassage(reference, navigate) {
+      const url = new URL(location.href);
+      const hash = fragment(reference);
+      if (hash) url.searchParams.set(passageParam, hash.slice('#verse_'.length));
+      else url.searchParams.delete(passageParam);
+      if (navigate) url.hash = hash;
+      if (url.href === location.href) return;
+      // Keep the selection in the query so that in-page note and heading links can change the scroll target.
+      if (navigate) history.pushState(null, '', url);
+      else history.replaceState(history.state, '', url);
+      observedLocation = location.href;
+    }
+
+    function applyLocation() {
       if (!current?.chapter) return;
-      if (/^#fnt?__[1-9][0-9]*$/.test(location.hash) ||
-          [chapterText, translationNotes].some(target => target && location.hash === `#${target.id}`)) return;
-      select(current, false);
-      const hash = location.hash.match(/^#verse_([1-9][0-9]{0,2})(?:_([1-9][0-9]{0,2}))?$/);
-      if (!hash) {
-        input.value = '';
-        if (location.hash.startsWith('#verse_')) {
-          status.textContent = 'This verse link is unavailable. Enter a verse number to jump to the passage.';
+      if (!location.hash.startsWith('#verse_')) {
+        const stored = new URLSearchParams(location.search).get(passageParam);
+        const reference = rangeFromLocation(current, stored);
+        const restored = reference && reference.firstVerse <= reference.lastVerse && hasRange(markers, reference)
+          ? reference : current;
+        if (fragment(restored) !== displayedRange) {
+          clearFeedback();
+          select(restored, false);
         }
         return;
       }
-      const reference = { ...current, firstVerse: Number(hash[1]), lastVerse: Number(hash[2] || hash[1]) };
-      input.value = references.format(reference);
-      if (reference.firstVerse > reference.lastVerse) {
-        status.textContent = 'Enter the first verse before the last verse in the range.';
-        input.setAttribute('aria-invalid', 'true');
-      } else if (!select(reference, true)) {
-        input.setAttribute('aria-invalid', 'true');
+
+      clearFeedback();
+      const reference = rangeFromLocation(current, location.hash.slice('#verse_'.length));
+      if (!reference) {
+        select(current, false);
+        showError('This verse link is unavailable. Enter a verse number to jump to the passage.');
+        return;
       }
+      if (reference.firstVerse <= reference.lastVerse && hasRange(markers, reference)) {
+        select(reference, true);
+        rememberPassage(reference, false);
+        return;
+      }
+
+      select(current, false);
+      input.value = references.format(reference);
+      showError(reference.firstVerse > reference.lastVerse
+        ? 'Enter the first verse before the last verse in the range.'
+        : missingVerseMessage(markers, reference));
     }
 
-    form.addEventListener('submit', event => {
+    input.addEventListener('input', () => {
+      cancelNavigation();
+      clearFeedback();
+    });
+    form.addEventListener('submit', async event => {
       event.preventDefault();
+      cancelNavigation();
+      clearFeedback();
       const value = input.value.trim();
       const local = current?.chapter && value.match(/^([1-9][0-9]{0,2})(?:\s*[-–—]\s*([1-9][0-9]{0,2}))?$/);
       const reference = local
         ? { ...current, firstVerse: Number(local[1]), lastVerse: Number(local[2] || local[1]) }
         : references.parse(value);
-      if (!reference || (reference.firstVerse && reference.firstVerse > reference.lastVerse)) {
-        status.textContent = 'Enter an available book and chapter, followed by a verse or range if you want. Try John 3:16–18.';
-        input.setAttribute('aria-invalid', 'true');
+      if (!reference) {
+        showError('Enter a book and chapter, with an optional verse or range. Try John 3:16–18.');
+        return;
+      }
+      if (reference.firstVerse > reference.lastVerse) {
+        showError('Enter the first verse before the last verse in the range.');
         return;
       }
       const destination = chapterId(reference);
       if (current && destination === chapterId(current)) {
-        if (!select(reference, true)) {
-          input.setAttribute('aria-invalid', 'true');
+        if (reference.firstVerse && !hasRange(markers, reference)) {
+          showError(missingVerseMessage(markers, reference));
           return;
         }
-        input.value = references.format(reference);
-        const hash = fragment(reference);
-        if (location.hash !== hash) history.pushState(null, '', pageUrl(destination) + hash);
-      } else {
-        location.href = pageUrl(destination) + fragment(reference);
+        select(reference, true);
+        rememberPassage(reference, true);
+        return;
+      }
+      if (!reference.firstVerse) {
+        location.href = pageUrl(destination);
+        return;
+      }
+
+      const request = new AbortController();
+      pendingNavigation = request;
+      const timeout = setTimeout(() => request.abort(), 8000);
+      status.textContent = `Checking ${references.format(reference)}…`;
+      try {
+        const destinationMarkers = await loadVerseMarkers(destination, request.signal);
+        if (pendingNavigation !== request) return;
+        if (hasRange(destinationMarkers, reference)) location.href = pageUrl(destination) + fragment(reference);
+        else showError(missingVerseMessage(destinationMarkers, reference));
+      } catch {
+        if (pendingNavigation === request) {
+          showError('The chapter could not be checked. Try again, or open it without a verse number.');
+        }
+      } finally {
+        clearTimeout(timeout);
+        if (pendingNavigation === request) pendingNavigation = null;
       }
     });
-    window.addEventListener('hashchange', applyFragment);
-    applyFragment();
+    function syncLocation() {
+      if (location.href === observedLocation) return;
+      if (pendingNavigation) clearFeedback();
+      cancelNavigation();
+      applyLocation();
+      observedLocation = location.href;
+    }
+    window.addEventListener('hashchange', syncLocation);
+    window.addEventListener('popstate', syncLocation);
+    syncLocation();
   }
 
   function initialize() {

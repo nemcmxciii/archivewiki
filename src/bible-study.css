@@ -5,6 +5,7 @@
   background: var(--aw-terminal-surface, #17281b);
 }
 .aw-bible-study label { display: block; margin-bottom: .25rem; font-weight: bold; }
+#aw-bible-passage-help { margin: 0 0 .35rem; }
 .aw-bible-controls, .aw-bible-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; }
 .aw-bible-controls input { flex: 1 1 12rem; max-width: 27rem; min-width: 0; }
 .aw-bible-controls input, .aw-bible-controls button { min-height: 2rem; }
@@ -16,6 +17,25 @@
   color: var(--aw-terminal-selection-text, #101b13);
   background: var(--aw-terminal-accent, #b2edac);
   outline: 1px solid var(--aw-terminal-accent, #b2edac);
+  text-decoration: underline;
+  text-decoration-thickness: .12em;
 }
-.aw-bible-inline-study { font-size: .92em; margin-inline: .4em; }
-@media print { .aw-bible-study, .aw-bible-inline-study { display: none; } }
+.aw-bible-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .1rem .8rem;
+  margin-block: .65rem;
+  padding: .4rem .65rem;
+  text-indent: 0;
+  border: 1px solid var(--aw-terminal-line, #58955c);
+  border-inline-start-width: .25rem;
+}
+.aw-bible-selection:focus {
+  outline: 2px solid var(--aw-terminal-focus, #f7d86b);
+  outline-offset: 2px;
+}
+@media print {
+  .aw-bible-study, .aw-bible-selection { display: none; }
+  .aw-bible-selected { text-decoration: none; }
+}
