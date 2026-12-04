@@ -6206,11 +6206,15 @@ fn app_ui_script(l: &Layout) -> String {
 fn bible_study_script() -> String {
     let references = include_str!("bible-references.js")
         .replace("__ARCHIVEWIKI_BIBLE_CATALOG__", include_str!("bible-catalog.json"));
+    let reading = include_str!("bible-reading.js")
+        .replace("__ARCHIVEWIKI_BIBLE_LAYOUT__", include_str!("bible-layout.json"));
+    let translation_notes = include_str!("bible-translation-notes.js");
+    let styles = concat!(include_str!("bible-study.css"), "\n", include_str!("bible-reading.css"));
     let study = include_str!("bible-study.js").replace(
         "__ARCHIVEWIKI_BIBLE_STYLES__",
-        &serde_json::Value::String(include_str!("bible-study.css").to_owned()).to_string(),
+        &serde_json::Value::String(styles.to_owned()).to_string(),
     );
-    format!("{references}\n{study}")
+    format!("{references}\n{reading}\n{translation_notes}\n{study}")
 }
 
 fn recent_pages_storage_key(profile_id: &str) -> String {

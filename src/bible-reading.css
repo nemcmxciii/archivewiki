@@ -1,0 +1,87 @@
+.aw-bible-text,
+.aw-bible-translation-notes {
+  box-sizing: border-box;
+  max-inline-size: 72ch;
+  min-inline-size: 0;
+  font: 1.0625rem/1.7 system-ui, -apple-system, sans-serif;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.aw-bible-text { margin-block: 1rem 1.4rem; }
+.aw-bible-text p.aw-bible-paragraph,
+.aw-bible-text p.aw-bible-superscription { margin-block: 0 1em; }
+.aw-bible-superscription { font-style: italic; }
+.aw-bible-text :is(.aw-bible-superscription, .aw-bible-section) code {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+
+.aw-bible-stanza { margin-block: 0 1em; }
+.aw-bible-stanza p.aw-bible-line {
+  --aw-bible-line-indent: .6em;
+  margin: 0;
+  padding-inline-start: var(--aw-bible-line-indent);
+  text-indent: -.6em;
+}
+.aw-bible-stanza .aw-bible-line[data-indent="2"] { --aw-bible-line-indent: 1.45em; }
+.aw-bible-stanza .aw-bible-line[data-indent="3"] { --aw-bible-line-indent: 2.3em; }
+.aw-bible-stanza .aw-bible-line[data-indent="4"] { --aw-bible-line-indent: 3.15em; }
+
+.aw-bible-list { margin-block: 0 1em; }
+.aw-bible-list li + li { margin-block-start: .35em; }
+
+#dokuwiki__content .page :is(.aw-bible-section, .aw-bible-notes-heading) {
+  margin-block: 1.35em .5em;
+  padding: 0;
+  border: 0;
+  font-size: 1.13em;
+}
+
+.aw-bible-text .aw-bible-verse {
+  margin-inline-end: .17em;
+  font-size: .8em;
+  font-variant-numeric: tabular-nums;
+}
+
+.aw-bible-translation-notes .fn + .fn { margin-block-start: .55em; }
+.aw-bible-note-reference,
+.aw-bible-note-return { text-decoration: underline; }
+
+.aw-bible-skip,
+.aw-bible-inline-study {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 1.75rem;
+  max-inline-size: 100%;
+  font-family: var(--aw-terminal-font, monospace);
+}
+.aw-bible-text .aw-bible-inline-study { margin-block: .15rem .85rem; }
+
+:is(.aw-bible-text, .aw-bible-verse, .aw-bible-translation-notes,
+    .aw-bible-note-reference, .aw-bible-note-return) {
+  scroll-margin-block-start: calc(var(--aw-terminal-toolbar-height, 3.5rem) + .75rem);
+}
+
+@media screen {
+  .aw-bible-text .aw-bible-verse { color: var(--aw-terminal-muted, #85ba81); }
+  .aw-bible-text .aw-bible-verse.aw-bible-selected {
+    color: var(--aw-terminal-selection-text, #101b13);
+    background: var(--aw-terminal-accent, #b2edac);
+  }
+  .aw-bible-text .aw-bible-verse:focus,
+  :is(.aw-bible-skip, .aw-bible-inline-study, .aw-bible-note-reference, .aw-bible-note-return):focus-visible {
+    outline: 2px solid var(--aw-terminal-focus, #cef7c8);
+    outline-offset: 2px;
+  }
+}
+
+@media print {
+  .aw-bible-skip, .aw-bible-inline-study { display: none; }
+  .aw-bible-text, .aw-bible-translation-notes { max-inline-size: none; font-size: 1em; }
+  .aw-bible-text .aw-bible-verse.aw-bible-selected { color: inherit; background: transparent; outline: none; }
+  .aw-bible-section, .aw-bible-notes-heading { break-after: avoid; }
+}

@@ -29,7 +29,9 @@ jobs:
       - name: Test WEB Bible study
         run: |
           python3 scripts/generate-bible-catalog.py --check
+          python3 scripts/generate-bible-layout.py --check
           node --test scripts/test-bible-references.cjs scripts/test-bible-study.cjs scripts/test-bible-note-links.cjs
+          node --test scripts/test-bible-reading.cjs scripts/test-bible-translation-notes.cjs
       - name: Check formatting
         run: rustfmt --edition 2021 --check src/archive.rs src/snapshot.rs
       - name: Run Clippy
