@@ -109,7 +109,7 @@ def main() -> None:
         book_dir.mkdir(parents=True, exist_ok=True)
 
         chapter_ids = [int(ch) for _, ch in chapters]
-        start = [f"====== {title} ======", "", "[[bible:start|WEB Bible]]", ""]
+        start = [f"====== {title} ======", "", "[[bible:start|WEB Study Bible]]", ""]
         if description:
             start += [description, ""]
         start += ["===== Choose a chapter =====", ""]
@@ -143,7 +143,7 @@ def main() -> None:
             n = int(chap)
             prev_link = f"[[bible:{slug}:{n-1}|← Previous]]" if n > 1 else f"[[bible:{slug}:start|← {title}]]"
             next_link = f"[[bible:{slug}:{n+1}|Next →]]" if n < expected else f"[[bible:{slug}:start|{title} index →]]"
-            body = [f"====== {title} {n} ======", "", f"[[bible:start|WEB Bible]] · [[bible:{slug}:start|{title}]]", "", "----", ""]
+            body = [f"====== {title} {n} ======", "", f"[[bible:start|WEB Study Bible]] · [[bible:{slug}:start|{title}]]", "", "----", ""]
             body.extend(blocks)
             body += ["", "----", "", f"{prev_link} | {next_link}", "", "For study: [[bible:notes:entry:new|Create a study note]] or record a passage reference in your [[journal:start|Journal]]. Your notes stay separate from the Bible text.", ""]
             path = book_dir / f"{n}.txt"

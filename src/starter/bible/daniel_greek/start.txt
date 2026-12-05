@@ -1,6 +1,6 @@
 ====== Daniel (Greek edition) ======
 
-[[bible:start|WEB Bible]]
+[[bible:start|WEB Study Bible]]
 
 This is the full Greek edition of Daniel, including its Deuterocanonical sections. The existing Daniel page remains the standard WEB edition.
 

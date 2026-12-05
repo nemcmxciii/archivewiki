@@ -20,7 +20,7 @@ wiki works offline; online updates, extension downloads, and email delivery depe
 - [Local security](#private-local-address)
 - [Starter content](#starter-structure)
 - [Portfolio](#portfolio)
-- [WEB Bible study](#web-bible-study)
+- [WEB Study Bible](#web-study-bible)
 - [Search](#search)
 - [Quick capture](#quick-capture)
 - [Theme](#theme-and-dark-mode)
@@ -184,7 +184,7 @@ access to your account.
 
 ## Starter structure
 On first run ArchiveWiki adds, only where nothing exists yet: a start page and sidebar; Journal, Genealogy, Portfolio
-(a unified profile with separate residential / employment / credential record pages), Reference, and WEB Bible sections;
+(a unified profile with separate residential / employment / credential record pages), Reference, and WEB Study Bible sections;
 page templates for Genealogy, Journal, and Bible study notes; and a friendlier "page not found" message.
 ArchiveWiki refreshes starter pages that still match a previous built-in version. The
 [retired Genealogy chart page](#genealogy) is a documented migration exception. A future starter revision can add missing pages.
@@ -201,9 +201,9 @@ the local wiki and are not published online.
 When upgrading from an earlier layout (Inbox, People, Records, Field Manual), pages from the old layout are removed only if you never
 edited them; anything you changed stays where it is.
 
-## WEB Bible study
+## WEB Study Bible
 
-Open **WEB Bible** from Home. The public-domain WEB Updated 2024 edition is available offline and includes the standard
+Open **WEB Study Bible** from Home. The public-domain WEB Updated 2024 edition is available offline and includes the standard
 66 books plus 15 Deuterocanonical books or sections. The Greek editions of Esther and Daniel are presented in English
 with their Deuterocanonical additions, alongside the standard WEB editions. [World English Bible public-domain notice](https://ebible.org/engwebu/copyright.htm)
 

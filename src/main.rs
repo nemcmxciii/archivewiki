@@ -291,7 +291,12 @@ const APP_UI_SCRIPT: &str = concat!(r##"
       return pages.filter(function (page) {
         return page && typeof page.id === "string" && page.id !== "start" &&
           typeof page.title === "string" && page.title.length > 0;
-      }).slice(0, maxRecentPages);
+      }).slice(0, maxRecentPages).map(function (page) {
+        if (page.id === "bible:start" && (page.title === "World English Bible" || page.title === "WEB Bible")) {
+          return { id: page.id, title: "WEB Study Bible" };
+        }
+        return page;
+      });
     } catch (_) {
       return [];
     }
@@ -1295,7 +1300,7 @@ fn update_theme_cache_seed(wiki: &Path) -> std::io::Result<()> {
 }
 
 // Starter structure, installed on first run; new pages are added and untouched built-in pages may be refreshed.
-const STARTER_VERSION: u32 = 43;
+const STARTER_VERSION: u32 = 44;
 const GENEALOGY_TEMPLATE_V36: &str = concat!(
     "====== @!!PAGE@ ======\n\n",
     "<person>\n",
@@ -4508,7 +4513,23 @@ fn install_starter(wiki: &Path) -> Result<()> {
             include_str!("starter/bible/start.txt"),
         )],
     );
+    rename_stock_bible_labels(wiki)?;
     fs::write(&marker, STARTER_VERSION.to_string())?;
+    Ok(())
+}
+
+fn rename_stock_bible_labels(wiki: &Path) -> Result<()> {
+    const LINKS: &[(&str, &str)] = &[("[[bible:start|WEB Bible]]", "[[bible:start|WEB Study Bible]]")];
+    const TITLE: &str = "====== WEB Study Bible ======";
+    for &(path, shipped) in STARTER.iter().chain(deuterocanon::PAGES) {
+        if path == "data/pages/bible/start.txt" {
+            let previous = shipped.replacen(TITLE, "====== World English Bible ======", 1);
+            starter::replace_if_unchanged(wiki, &[(path, &previous, shipped)]);
+        } else if shipped.contains(LINKS[0].1) {
+            // Existing Home and chapter pages can have edits around the stock navigation link.
+            starter::replace_exact_text(wiki, path, LINKS)?;
+        }
+    }
     Ok(())
 }
 
@@ -7999,7 +8020,12 @@ mod tests {
             install_starter(&wiki).unwrap();
 
             for (path, previous, refreshed) in pages {
-                let expected = if customized { format!("{previous}\nMy reference list.\n") } else { refreshed.to_owned() };
+                let expected = if customized {
+                    format!("{previous}\nMy reference list.\n")
+                        .replace("[[bible:start|WEB Bible]]", "[[bible:start|WEB Study Bible]]")
+                } else {
+                    refreshed.to_owned()
+                };
                 assert_eq!(std::fs::read_to_string(wiki.join(path)).unwrap(), expected);
             }
         }
@@ -8039,6 +8065,47 @@ mod tests {
             assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), super::STARTER_VERSION.to_string());
         }
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn web_study_bible_upgrade_renames_stock_labels_at_the_same_page_ids() {
+        let wiki = std::env::temp_dir().join(format!("archivewiki-bible-name-{}", super::random_token()));
+        let old_link = "[[bible:start|WEB Bible]]";
+        let new_link = "[[bible:start|WEB Study Bible]]";
+        let pages = [
+            ("start.txt", include_str!("starter/start.txt")),
+            ("sidebar.txt", include_str!("starter/sidebar.txt")),
+            ("bible/start.txt", include_str!("starter/bible/start.txt")),
+            ("bible/john/3.txt", include_str!("starter/bible/john/3.txt")),
+            ("bible/tobit/start.txt", include_str!("starter/bible/tobit/start.txt")),
+            ("bible/notes/start.txt", include_str!("starter/bible/notes/start.txt")),
+        ];
+        let root = wiki.join("data/pages");
+        for (relative, renamed) in pages {
+            let page = root.join(relative);
+            std::fs::create_dir_all(page.parent().unwrap()).unwrap();
+            let original = renamed.replace(new_link, old_link)
+                .replacen("====== WEB Study Bible ======", "====== World English Bible ======", 1);
+            assert_ne!(original, renamed);
+            std::fs::write(page, original).unwrap();
+        }
+        let custom_chapter = root.join("bible/john/4.txt");
+        let custom_text = format!("{old_link}\n\nMy study outline.\n");
+        std::fs::write(&custom_chapter, &custom_text).unwrap();
+        let note = root.join("bible/notes/entry/saved.txt");
+        std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+        std::fs::write(&note, old_link).unwrap();
+        std::fs::write(wiki.join(".archivewiki-starter"), "43").unwrap();
+
+        install_starter(&wiki).unwrap();
+
+        for (relative, renamed) in pages {
+            assert_eq!(std::fs::read_to_string(root.join(relative)).unwrap(), renamed);
+        }
+        assert_eq!(std::fs::read_to_string(custom_chapter).unwrap(), custom_text.replace(old_link, new_link));
+        assert_eq!(std::fs::read_to_string(note).unwrap(), old_link);
+        assert!(!root.join("bible/john/5.txt").exists());
+        std::fs::remove_dir_all(wiki).unwrap();
     }
 
     #[test]

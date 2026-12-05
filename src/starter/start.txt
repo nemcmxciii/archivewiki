@@ -33,7 +33,7 @@ Enter a page title to create a page or open one with that title. Existing pages 
   * [[genealogy:start|Genealogy]] — family group sheets, people, and sources
   * [[portfolio:start|Portfolio]] — professional profile, work, education, and address history
   * [[reference:start|Reference]] — useful links and information to keep
-  * [[bible:start|WEB Bible]] — read or make study notes
+  * [[bible:start|WEB Study Bible]] — read or make study notes
 
 ===== Keep a copy =====
 
