@@ -1,4 +1,4 @@
-====== World English Bible ======
+====== WEB Study Bible ======
 
 A quiet place to read and study the World English Bible (WEB). This edition includes the standard 66 books and the Deuterocanonical books and sections. The text is stored locally in ArchiveWiki and can be read offline.
 

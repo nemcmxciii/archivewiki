@@ -1,6 +1,6 @@
 ====== Bible Study Notes ======
 
-Keep study notes separate from the WEB text. To link a note to a chapter or verse range, open the passage in the [[bible:start|WEB Bible]] and choose **Study this chapter** or **Study this passage**. If ArchiveWiki offers **Recover draft**, select it to continue unfinished writing. For a subject that spans several passages, create a topic note here. Save your notes to keep them in the wiki.
+Keep study notes separate from the WEB text. To link a note to a chapter or verse range, open the passage in the [[bible:start|WEB Study Bible]] and choose **Study this chapter** or **Study this passage**. If ArchiveWiki offers **Recover draft**, select it to continue unfinished writing. For a subject that spans several passages, create a topic note here. Save your notes to keep them in the wiki.
 
   * [[bible:notes:entry:new|Create a topic note]]
   * [[bible:notes:topics|Browse study notes by topic]]

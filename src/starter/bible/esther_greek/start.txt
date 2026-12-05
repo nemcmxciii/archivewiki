@@ -1,6 +1,6 @@
 ====== Esther (Greek edition) ======
 
-[[bible:start|WEB Bible]]
+[[bible:start|WEB Study Bible]]
 
 This is the full Greek Septuagint edition of Esther, including its Deuterocanonical additions. The existing Esther page remains the standard WEB edition.
 
