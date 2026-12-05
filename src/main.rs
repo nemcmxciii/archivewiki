@@ -5,9 +5,11 @@ mod snapshot;
 mod starter;
 mod deuterocanon;
 mod archive;
+mod file_activity;
 
 use anyhow::{anyhow, bail, Context, Result};
 use archive::{extract_archive, inspect_archive, install_staged_restore, validate_backup_zip};
+use file_activity::{filename, FileActivities};
 use muda::{
     accelerator::{Accelerator, Code, Modifiers},
     CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
@@ -16,12 +18,14 @@ use objc2::{runtime::NSObjectProtocol, ClassType, MainThreadOnly};
 use objc2_app_kit::NSApplication;
 use objc2_web_kit::WKWebView;
 use std::{
+    cell::RefCell,
     ffi::CString,
     fs,
     net::{SocketAddr, TcpListener, TcpStream},
-    os::unix::{ffi::OsStrExt, fs::PermissionsExt, process::CommandExt},
+    os::unix::{ffi::OsStrExt, fs::{DirBuilderExt, PermissionsExt}, process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
+    rc::Rc,
     sync::Mutex,
     thread,
     time::{Duration, Instant, SystemTime},
@@ -160,6 +164,7 @@ const APP_UI_SCRIPT: &str = concat!(r##"
       <style>
         :host { display: block; }
         .toolbar {
+          position: relative;
           box-sizing: border-box;
           display: flex;
           flex-wrap: wrap;
@@ -190,6 +195,24 @@ const APP_UI_SCRIPT: &str = concat!(r##"
           color: var(--aw-terminal-selection-text, #101b13);
         }
         button:focus-visible { outline: 2px solid var(--aw-terminal-focus, #cef7c8); }
+        .skip-link {
+          position: absolute;
+          inset-block-start: 5px;
+          inset-inline-start: 10px;
+          z-index: 1;
+          padding: 7px 10px;
+          background: var(--aw-terminal-field, #0d1810);
+          color: var(--aw-terminal-link, #c9f7bd);
+          outline: 2px solid var(--aw-terminal-focus, #cef7c8);
+          outline-offset: 2px;
+        }
+        .skip-link:not(:focus) {
+          clip-path: inset(50%);
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          padding: 0;
+        }
         svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; }
         .spacer { flex: 1; }
         @media print { :host { display: none !important; } }
@@ -208,7 +231,7 @@ const APP_UI_SCRIPT: &str = concat!(r##"
           <span>Refresh</span>
         </button>
         <span class="spacer" aria-hidden="true"></span>
-        <button type="button" aria-label="Startup menu" title="Return to startup menu">
+        <button type="button" title="Return to the Wiki Menu">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z"/></svg>
           <span>Wiki Menu</span>
         </button>
@@ -226,6 +249,24 @@ const APP_UI_SCRIPT: &str = concat!(r##"
     buttons[1].addEventListener("click", function () { leave(function () { history.forward(); }); });
     buttons[2].addEventListener("click", function () { leave(function () { location.reload(); }); });
     buttons[3].addEventListener("click", function () { location.href = "archivewiki://startup/menu"; });
+    var main = document.getElementById("dokuwiki__content");
+    if (main) {
+      var oldSkip = document.querySelector("#dokuwiki__header .skip a[href='#dokuwiki__content']");
+      var skip = document.createElement("a");
+      skip.className = "skip-link";
+      skip.href = "#dokuwiki__content";
+      skip.textContent = oldSkip ? oldSkip.textContent.trim() : "Skip to content";
+      if (oldSkip) oldSkip.remove();
+      if (!main.hasAttribute("tabindex")) main.tabIndex = -1;
+      skip.addEventListener("click", function (event) {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        main.focus({ preventScroll: true });
+        var top = window.scrollY + main.getBoundingClientRect().top - host.offsetHeight - 8;
+        window.scrollTo(0, Math.max(0, top));
+      });
+      shadow.querySelector(".toolbar").prepend(skip);
+    }
     document.body.insertBefore(host, document.body.firstChild);
     new ResizeObserver(function () {
       document.documentElement.style.setProperty("--aw-terminal-toolbar-height", host.offsetHeight + "px");
@@ -272,7 +313,7 @@ const APP_UI_SCRIPT: &str = concat!(r##"
     return null;
   }
 
-  function renderRecentPages() {
+  function renderRecentPages(focusEmpty) {
     var content = document.querySelector("#dokuwiki__content");
     if (!content) return;
     var page = content.querySelector(".page") || content;
@@ -318,6 +359,10 @@ const APP_UI_SCRIPT: &str = concat!(r##"
       addActionLink("action_create_page", "create a page");
       empty.appendChild(document.createTextNode("."));
       section.appendChild(empty);
+      if (focusEmpty) {
+        empty.tabIndex = -1;
+        empty.focus();
+      }
       return;
     }
 
@@ -337,13 +382,19 @@ const APP_UI_SCRIPT: &str = concat!(r##"
     var clear = document.createElement("button");
     clear.type = "button";
     clear.textContent = "Clear recent pages";
+    var status = document.createElement("p");
+    status.setAttribute("role", "status");
+    status.style.margin = "0";
     clear.addEventListener("click", function () {
       try {
         window.localStorage.removeItem(recentPagesKey);
-      } catch (_) {}
-      renderRecentPages();
+        renderRecentPages(true);
+      } catch (_) {
+        status.textContent = "Recent pages could not be cleared. Please try again.";
+      }
     });
     section.appendChild(clear);
+    section.appendChild(status);
   }
 
   function installNewPageForm() {
@@ -360,7 +411,7 @@ const APP_UI_SCRIPT: &str = concat!(r##"
       #archivewiki-new-page label { display: block; margin-bottom: .3em; font-weight: 600; }
       #archivewiki-new-page input { box-sizing: border-box; width: min(100%, 28rem); min-height: 2.5rem; padding: .45rem .6rem; font: inherit; }
       #archivewiki-new-page button { min-height: 2.4rem; margin-top: .6rem; padding: .4rem .8rem; cursor: pointer; }
-      #archivewiki-new-page :focus-visible { outline: 3px solid #0969da; outline-offset: 2px; }
+      #archivewiki-new-page :focus-visible { outline: 2px solid var(--aw-terminal-focus, #cef7c8); outline-offset: 2px; }
     `;
     document.head.appendChild(style);
 
@@ -374,11 +425,10 @@ const APP_UI_SCRIPT: &str = concat!(r##"
     input.type = "text";
     input.maxLength = 120;
     input.required = true;
-    input.placeholder = "e.g. Family trip";
-    input.setAttribute("aria-describedby", "archivewiki-new-page-help");
+    input.setAttribute("aria-describedby", "archivewiki-new-page-help archivewiki-new-page-status");
     var help = document.createElement("p");
     help.id = "archivewiki-new-page-help";
-    help.textContent = "We'll prepare the page name for you. If it already exists, it will open without changes.";
+    help.textContent = "Try a title like Family trip. If the page already exists, it opens without changes.";
     var button = document.createElement("button");
     button.type = "submit";
     button.textContent = "Create or open page";
@@ -393,11 +443,23 @@ const APP_UI_SCRIPT: &str = concat!(r##"
     form.appendChild(status);
     heading.parentNode.insertBefore(form, heading.nextSibling);
 
+    function showTitleError(message) {
+      status.textContent = message;
+      input.setAttribute("aria-invalid", "true");
+      input.focus();
+    }
+
+    input.addEventListener("input", function () {
+      input.removeAttribute("aria-invalid");
+      status.textContent = "";
+    });
+
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
-      if (!input.value.trim()) {
-        status.textContent = "Enter a page title.";
-        input.focus();
+      if (button.disabled) return;
+      var title = input.value.trim();
+      if (!title) {
+        showTitleError("Enter a page title.");
         return;
       }
 
@@ -408,20 +470,29 @@ const APP_UI_SCRIPT: &str = concat!(r##"
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-          body: new URLSearchParams({ title: input.value.trim() })
+          body: new URLSearchParams({ title: title })
         });
         var result = await response.json();
-        if (!response.ok) {
-          throw new Error(typeof result.error === "string" ? result.error : "The page name could not be used.");
+        if (input.value.trim() !== title) return;
+        if (response.status === 422) {
+          showTitleError("Use a page title that contains letters or numbers, such as Family trip.");
+          return;
         }
-        if (typeof result.id !== "string" || !result.id) throw new Error("Enter a title with letters or numbers.");
+        if (!response.ok) {
+          throw new Error("The title could not be checked.");
+        }
+        if (typeof result.id !== "string" || !result.id) {
+          showTitleError("Use a page title that contains letters or numbers, such as Family trip.");
+          return;
+        }
         if (typeof result.exists !== "boolean") throw new Error("The page could not be checked. Please try again.");
 
         var query = new URLSearchParams({ id: result.id });
         if (!result.exists) query.set("do", "edit");
         window.location.assign("/doku.php?" + query.toString());
-      } catch (error) {
-        status.textContent = error.message || "Could not prepare the page. Please try again.";
+      } catch (_) {
+        if (title === input.value.trim()) status.textContent = "The title could not be checked. Please try again.";
+      } finally {
         button.disabled = false;
       }
     });
@@ -795,20 +866,15 @@ const APP_UI_SCRIPT: &str = concat!(r##"
     contents.className = existing.className;
     var summary = document.createElement("summary");
     summary.textContent = "On this page";
+    content.querySelectorAll("a[href^='#']").forEach(function (link) {
+      var heading = document.getElementById(link.getAttribute("href").slice(1));
+      if (heading && !heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+    });
     contents.append(summary, content);
     existing.replaceWith(contents);
   }
 
-  function labelArchiveSearch() {
-    var input = document.getElementById("qsearch__in");
-    if (!input || input.labels.length || input.hasAttribute("aria-label") ||
-        input.hasAttribute("aria-labelledby")) return;
-    var label = document.createElement("label");
-    label.className = "aw-archive-search-label";
-    label.htmlFor = input.id;
-    label.textContent = "Search the archive";
-    input.before(label);
-  }
+  __ARCHIVEWIKI_SEARCH_UI__
 
   function initializeAppUi() {
     if (document.body.classList.contains("aw-dos-startup")) return;
@@ -1083,6 +1149,25 @@ fn startup_html(active: &WikiProfile, profiles: &[WikiProfile]) -> String {
         .replace("__STARTUP_ACTIONS__", &actions.join("\n      "))
 }
 
+fn current_startup_html(support: &Path, profile_id: &str) -> Result<String> {
+    let profiles = wiki_profiles(support)?;
+    let active = profiles
+        .iter()
+        .find(|profile| profile.id == profile_id)
+        .context("The open wiki could not be found in the profile list.")?;
+    Ok(startup_html(active, &profiles))
+}
+
+fn open_startup_menu(webview: &wry::WebView, l: &Layout, startup_page: &AtomicBool) -> Result<()> {
+    let html = current_startup_html(&l.support, &l.profile_id)?;
+    let was_startup_page = startup_page.swap(true, Ordering::SeqCst);
+    if let Err(error) = webview.load_html(&html) {
+        startup_page.store(was_startup_page, Ordering::SeqCst);
+        return Err(error.into());
+    }
+    Ok(())
+}
+
 const JOURNAL_BUTTONS_CSS: &str = r#"
 /* ArchiveWiki journal action buttons */
 .wrap_aw-journal-actions { display: flex; flex-wrap: wrap; gap: .7rem; margin: 1.2rem 0; }
@@ -1210,7 +1295,7 @@ fn update_theme_cache_seed(wiki: &Path) -> std::io::Result<()> {
 }
 
 // Starter structure, installed on first run; new pages are added and untouched built-in pages may be refreshed.
-const STARTER_VERSION: u32 = 42;
+const STARTER_VERSION: u32 = 43;
 const GENEALOGY_TEMPLATE_V36: &str = concat!(
     "====== @!!PAGE@ ======\n\n",
     "<person>\n",
@@ -3850,6 +3935,14 @@ enum UserEvent {
     StartupWikiCreated(Result<WikiProfile, String>),
     /// The user chose a backup zip to restore (already validated and confirmed).
     RestoreBackup { profile_id: String, zip: PathBuf },
+    RestoreSelected { profile_id: String, result: Result<Option<PathBuf>, String> },
+    RestoreProgress(String),
+    RestoreFinished(Result<(Server, Result<PathBuf, String>), String>),
+    ManualBackupFinished(Result<PathBuf, String>),
+    FileActivityRefresh(String),
+    FileActivityDismiss(String),
+    FileActivityReveal(String),
+    FileActivityRevealFailed(String),
     /// A new or imported wiki has been prepared and is ready to open.
     WikiCreated(Result<WikiProfile, String>),
     /// Lock the app now (menu, inactivity or wake from sleep).
@@ -4314,7 +4407,7 @@ fn create_wiki_profile(l: &Layout, name: &str, import: Option<&Path>) -> Result<
         sync_wiki(&target.bundle_wiki, &target.wiki)?;
         install_plugins(&target);
         if let Some(zip) = import {
-            restore_backup(&target, zip, false).context("could not import the backup")?;
+            restore_backup(&target, zip, false, |_| {}).context("could not import the backup")?;
             sync_wiki(&target.bundle_wiki, &target.wiki)?;
         }
         Ok(())
@@ -4404,6 +4497,22 @@ fn install_starter(wiki: &Path) -> Result<()> {
     if have >= STARTER_VERSION {
         return Ok(());
     }
+    if have < 42 {
+        install_starter_through_v42(wiki)?;
+    }
+    starter::replace_if_unchanged(
+        wiki,
+        &[(
+            "data/pages/bible/start.txt",
+            include_str!("starter/legacy/bible_study_start_v42.txt"),
+            include_str!("starter/bible/start.txt"),
+        )],
+    );
+    fs::write(&marker, STARTER_VERSION.to_string())?;
+    Ok(())
+}
+
+fn install_starter_through_v42(wiki: &Path) -> Result<()> {
     starter::replace_if_unchanged(
         wiki,
         &[
@@ -4853,7 +4962,6 @@ fn install_starter(wiki: &Path) -> Result<()> {
     }
     starter::write_missing(wiki, STARTER);
     starter::write_missing(wiki, deuterocanon::PAGES);
-    fs::write(&marker, STARTER_VERSION.to_string())?;
     Ok(())
 }
 
@@ -5398,22 +5506,10 @@ enum Outcome {
 
 fn ask_update(what: &str, current: &str, new: &str, note: &str) -> Choice {
     let msg = format!("{what} {new} is available (you have {current}).\n\n{note}");
-    let script = format!(
-        "display dialog \"{}\" with title \"{APP_NAME}\" buttons {{\"Skip This Version\", \"Later\", \"Update\"}} default button \"Update\" cancel button \"Later\" with icon note",
-        esc(&msg)
-    );
-    match Command::new("osascript").args(["-e", &script]).output() {
-        Ok(o) if o.status.success() => {
-            let out = String::from_utf8_lossy(&o.stdout);
-            if out.contains("Update") {
-                Choice::Update
-            } else if out.contains("Skip") {
-                Choice::Skip
-            } else {
-                Choice::Later
-            }
-        }
-        _ => Choice::Later, // "Later" is the cancel button (non-zero exit)
+    match choose(&msg, &["Skip This Version", "Update", "Later"], "Later").as_deref() {
+        Some("Update") => Choice::Update,
+        Some("Skip This Version") => Choice::Skip,
+        _ => Choice::Later,
     }
 }
 
@@ -5819,6 +5915,7 @@ fn apply_update(l: &Layout, release: &Path, version: &str, port: u16, server: &m
 
 // ---------------------------------------------------------------- PHP server
 
+#[derive(Debug)]
 struct Server {
     child: Child,
     pidfile: PathBuf,
@@ -5951,6 +6048,26 @@ fn app_path<'a>(origin: &str, url: &'a str) -> Option<&'a str> {
 
 fn is_wiki_document(origin: &str, url: &str) -> bool {
     app_path(origin, url).is_some_and(|path| path.split(['?', '#']).next() == Some("/doku.php"))
+}
+
+fn file_activity_request(body: &str) -> Option<UserEvent> {
+    let action = body.strip_prefix("file-activity:")?;
+    if action == "ready" {
+        return Some(UserEvent::FileActivityRefresh(String::new()));
+    }
+    let (action, id) = action.split_once(':')?;
+    if id.is_empty() || id.len() > 20 || !id.bytes().all(|digit| digit.is_ascii_digit()) {
+        return None;
+    }
+    match action {
+        "dismiss" => Some(UserEvent::FileActivityDismiss(id.to_owned())),
+        "reveal" => Some(UserEvent::FileActivityReveal(id.to_owned())),
+        _ => None,
+    }
+}
+
+fn refresh_file_activity(webview: &WebView, activity: &FileActivities, announcement: &str, restoring: &AtomicBool) {
+    let _ = webview.evaluate_script(&activity.render_script(announcement, restoring.load(Ordering::SeqCst)));
 }
 
 fn leaves_editor(event: &UserEvent) -> bool {
@@ -6107,37 +6224,42 @@ fn auto_backup_loop(l: Layout) {
     }
 }
 
-/// Background thread: let the user pick a backup, validate it, confirm, then hand it to the main thread.
-fn restore_flow(l: &Layout, proxy: &EventLoopProxy<UserEvent>) -> Result<()> {
-    let Some(zip) = pick_zip("Choose a backup to restore", Some(backup_dir(l)?))? else { return Ok(()) };
-    if let Err(e) = validate_backup_zip(&zip) {
-        alert(&format!("That file can't be restored.\n\n{e:#}"));
-        return Ok(());
-    }
-    let name = zip.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+/// Background thread: let the user pick a backup, validate it, and confirm before replacing files.
+fn restore_flow(l: &Layout, progress: impl Fn(String)) -> Result<Option<PathBuf>> {
+    let Some(zip) = pick_zip("Choose a backup to restore", Some(backup_dir(l)?))? else { return Ok(None) };
+    let name = filename(&zip);
+    progress(format!("Checking “{name}” for “{}”…", l.profile_name));
+    validate_backup_zip(&zip).context("That file can't be restored")?;
     let msg = format!(
         "Restore \"{name}\" into \"{}\"?\n\nArchiveWiki will first save a safety copy of this wiki. Restoring replaces its pages, uploaded files, and settings with the ones in this backup and clears unpublished drafts. To keep a draft in the safety copy, cancel and save the page first.",
         l.profile_name
     );
     let script = format!(
-        "display dialog \"{}\" with title \"{APP_NAME}\" buttons {{\"Cancel\", \"Restore\"}} default button \"Cancel\" cancel button \"Cancel\" with icon caution",
+        "button returned of (display dialog \"{}\" with title \"{APP_NAME}\" buttons {{\"Cancel\", \"Restore\"}} default button \"Cancel\" cancel button \"Cancel\" with icon caution)",
         esc(&msg)
     );
     let out = Command::new("osascript").args(["-e", &script]).output().context("could not confirm the restore")?;
-    if out.status.success() && String::from_utf8_lossy(&out.stdout).contains("Restore") {
-        proxy
-            .send_event(UserEvent::RestoreBackup { profile_id: l.profile_id.clone(), zip })
-            .map_err(|e| anyhow!("could not start the restore: {e}"))?;
+    if !out.status.success() {
+        let error = String::from_utf8_lossy(&out.stderr);
+        if error.trim_end().ends_with("(-128)") {
+            return Ok(None);
+        }
+        bail!("macOS couldn't show the restore confirmation. {}", error.trim());
     }
-    Ok(())
+    Ok((String::from_utf8_lossy(&out.stdout).trim() == "Restore").then_some(zip))
 }
 
-/// Main thread, server stopped. Stages and validates the archive before replacing live files.
-fn restore_backup(l: &Layout, zip: &Path, save_current: bool) -> Result<()> {
+/// The target wiki is closed. Stage and validate the archive before replacing any files.
+fn restore_backup(l: &Layout, zip: &Path, save_current: bool, progress: impl Fn(String)) -> Result<Option<PathBuf>> {
     let _guard = WIKI_IO_LOCK.lock().map_err(|_| anyhow!("Wiki file operation lock is poisoned"))?;
+    restore_backup_unlocked(l, zip, save_current, progress)
+}
+
+fn restore_backup_unlocked(l: &Layout, zip: &Path, save_current: bool, progress: impl Fn(String)) -> Result<Option<PathBuf>> {
     let entries = inspect_archive(zip)?;
     let stage = l.profile_root.join("restore-stage");
-    let result = (|| -> Result<()> {
+    let result = (|| -> Result<Option<PathBuf>> {
+        progress(format!("Unpacking “{}”…", filename(zip)));
         extract_archive(zip, &stage, &entries)?;
         for top in ["data", "conf"] {
             if !stage.join(top).is_dir() {
@@ -6146,18 +6268,46 @@ fn restore_backup(l: &Layout, zip: &Path, save_current: bool) -> Result<()> {
         }
         let _ = fs::remove_file(stage.join(snapshot::MANIFEST));
         let _ = fs::remove_file(stage.join("SNAPSHOT.txt"));
-        if save_current {
-            backup_unlocked(l, "pre-restore").context("could not save your current wiki first")?;
-        }
+        let safety_copy = if save_current {
+            progress(format!("Saving a safety copy of “{}”…", l.profile_name));
+            Some(backup_unlocked(l, "pre-restore").context("could not save your current wiki first")?)
+        } else {
+            None
+        };
+        progress(format!("Restoring pages, media, and settings for “{}”…", l.profile_name));
         install_staged_restore(&l.wiki, &stage, &l.profile_root.join("restore-previous"))?;
         let data = l.wiki.join("data");
         for d in ["cache", "tmp", "locks", "log", "index", "meta", "attic", "media", "media_attic", "media_meta", "pages"] {
             let _ = fs::create_dir_all(data.join(d));
         }
-        Ok(())
+        Ok(safety_copy)
     })();
     let _ = fs::remove_dir_all(&stage);
     result
+}
+
+/// A recoverable failure shows an explanation with the original wiki running.
+fn restore_and_restart(l: &Layout, zip: &Path, port: u16, progress: impl Fn(String)) -> Result<(Server, Result<PathBuf, String>)> {
+    let _guard = WIKI_IO_LOCK.lock().map_err(|_| anyhow!("Wiki file operation lock is poisoned"))?;
+    let restored = restore_backup_unlocked(l, zip, true, &progress);
+    progress(format!("Reopening “{}”…", l.profile_name));
+    match start_checked(l, port) {
+        Ok(server) => Ok((server, restored
+            .and_then(|copy| copy.context("The safety copy wasn't returned"))
+            .map_err(|error| format!("The restore didn't complete. {error:#}")))),
+        Err(start_error) if restored.is_ok() => {
+            progress(format!("Restoring the previous files for “{}”…", l.profile_name));
+            let previous = l.profile_root.join("restore-previous");
+            let failed = l.profile_root.join("restore-failed");
+            install_staged_restore(&l.wiki, &previous, &failed).with_context(|| {
+                format!("The restored wiki did not start ({start_error:#}), and its previous files could not be put back")
+            })?;
+            let server = start_checked(l, port)
+                .context("The previous wiki files were restored, but the server could not restart")?;
+            Ok((server, Err("The restored wiki could not start. Your previous pages and settings were put back.".into())))
+        }
+        Err(error) => Err(error).context("The wiki could not reopen after the restore failed"),
+    }
 }
 
 // ---------------------------------------------------------------- app lock
@@ -6195,12 +6345,18 @@ fn app_ui_script(l: &Layout) -> String {
         serde_json::Value::String(setup_name.to_owned()),
         serde_json::Value::String(format!("archivewiki.setup.{}", l.profile_id)),
     );
-    APP_UI_SCRIPT
+    let ui = APP_UI_SCRIPT
+        .replace("__ARCHIVEWIKI_SEARCH_UI__", include_str!("search-ui.js"))
         .replace("__ARCHIVEWIKI_SETUP_CSS__", &serde_json::Value::String(setup_css).to_string())
         .replace("archivewiki.recent-pages", &recent_pages_storage_key(&l.profile_id))
         .replace("archivewiki.journal-prompts", &journal_prompts_storage_key(&l.profile_id))
         .replace("archivewiki.pending-journal-prompt", &pending_journal_prompt_storage_key(&l.profile_id))
-        .replace("__ARCHIVEWIKI_GUIDED_SETUP__", &setup)
+        .replace("__ARCHIVEWIKI_GUIDED_SETUP__", &setup);
+    let quick_note = include_str!("quick-note.js").replace(
+        "__ARCHIVEWIKI_QUICK_NOTE_CSS__",
+        &serde_json::Value::String(include_str!("quick-note.css").to_owned()).to_string(),
+    );
+    format!("{ui}\n{quick_note}")
 }
 
 fn bible_study_script() -> String {
@@ -6307,12 +6463,12 @@ fn authenticate(l: &Layout, reason: &str) -> AuthResult {
     }
 }
 
-/// Two- or three-button dialog; returns the button that was pressed.
-fn choose(msg: &str, buttons: &[&str]) -> Option<String> {
+/// Two- or three-button dialog with the final choice as the keyboard default.
+fn choose(msg: &str, buttons: &[&str], cancel: &str) -> Option<String> {
     let list = buttons.iter().map(|b| format!("\"{b}\"")).collect::<Vec<_>>().join(", ");
     let default = buttons.last().copied().unwrap_or("OK");
     let script = format!(
-        "display dialog \"{}\" with title \"{APP_NAME}\" buttons {{{list}}} default button \"{default}\" with icon note",
+        "button returned of (display dialog \"{}\" with title \"{APP_NAME}\" buttons {{{list}}} default button \"{default}\" cancel button \"{cancel}\" with icon note)",
         esc(msg)
     );
     let out = Command::new("osascript").args(["-e", &script]).output().ok()?;
@@ -6320,7 +6476,7 @@ fn choose(msg: &str, buttons: &[&str]) -> Option<String> {
         return None;
     }
     let text = String::from_utf8_lossy(&out.stdout);
-    buttons.iter().find(|b| text.contains(&format!("button returned:{b}"))).map(|b| b.to_string())
+    buttons.iter().find(|&&b| b == text.trim()).map(|b| b.to_string())
 }
 
 /// Background thread while locked: prompt until the user authenticates or quits.
@@ -6332,18 +6488,15 @@ fn unlock_flow(l: &Layout, proxy: &EventLoopProxy<UserEvent>) {
                 return;
             }
             AuthResult::Unavailable => {
-                let msg = "The app lock is on, but this Mac can't confirm your identity right now (no Touch ID or login password available).";
-                match choose(msg, &["Quit", "Open Anyway"]).as_deref() {
-                    Some("Open Anyway") => {
-                        let _ = proxy.send_event(UserEvent::Unlocked);
-                    }
-                    _ => {
-                        let _ = proxy.send_event(UserEvent::QuitApp);
-                    }
+                let msg = "ArchiveWiki is locked. macOS authentication is unavailable. Choose Open Anyway to open the wiki without confirming your identity.";
+                if choose(msg, &["Open Anyway", "Quit"], "Quit").as_deref() == Some("Open Anyway") {
+                    let _ = proxy.send_event(UserEvent::Unlocked);
+                } else {
+                    let _ = proxy.send_event(UserEvent::QuitApp);
                 }
                 return;
             }
-            AuthResult::Failed => match choose("ArchiveWiki is locked.", &["Quit", "Try Again"]).as_deref() {
+            AuthResult::Failed => match choose("ArchiveWiki is locked.", &["Quit", "Try Again"], "Quit").as_deref() {
                 Some("Try Again") => continue,
                 _ => {
                     let _ = proxy.send_event(UserEvent::QuitApp);
@@ -6467,28 +6620,19 @@ fn create_snapshot(l: &Layout) -> Result<(PathBuf, usize)> {
 }
 
 /// Returns (everything matched, human-readable report).
-fn verify_snapshot_zip(l: &Layout, zip: &Path) -> Result<(bool, String)> {
+fn verify_snapshot_zip(zip: &Path) -> Result<(bool, String)> {
+    let notes = match snapshot::verify_archive_checksum(zip)? {
+        Some(false) => return Ok((false, "This zip doesn't match its saved checksum. It may have been changed or damaged. Try another copy of the snapshot.".into())),
+        Some(true) => "The zip file matches its saved checksum.\n",
+        None => "No .sha256 file was found beside the zip. This check covers the files inside the zip.\n",
+    };
     let entries = inspect_archive(zip)?;
-    let mut notes = String::new();
-    let side = PathBuf::from(format!("{}.sha256", zip.display()));
-    match fs::read_to_string(&side) {
-        Ok(t) => {
-            if let Some(want) = t.split_whitespace().next() {
-                if snapshot::sha256_file(zip)? != want {
-                    return Ok((false, "The zip file doesn't match its saved checksum (the .sha256 file beside it). It has been changed or damaged since it was made.".into()));
-                }
-                notes.push_str("The zip file matches its saved checksum.\n");
-            }
-        }
-        Err(_) => notes.push_str("No .sha256 file was found beside the zip, so only its contents were checked.\n"),
-    }
-    let tmp = l.profile_root.join("snapshot-verify");
-    let _ = fs::remove_dir_all(&tmp);
-    fs::create_dir_all(&tmp)?;
+    let tmp = std::env::temp_dir().join(format!("archivewiki-snapshot-verify-{}", random_token()));
+    fs::DirBuilder::new().mode(0o700).create(&tmp)?;
     let res = (|| -> Result<(bool, String)> {
         extract_archive(zip, &tmp, &entries).context("The zip couldn't be safely unpacked")?;
         let v = snapshot::verify_tree(&tmp)?;
-        let mut t = notes.clone();
+        let mut t = notes.to_string();
         t.push_str(&format!("{} files checked.\n", v.checked));
         if v.ok() {
             t.push_str("Every file matches its checksum. Nothing was added, removed or changed.");
@@ -6519,17 +6663,32 @@ fn pick_zip(prompt: &str, start: Option<PathBuf>) -> Result<Option<PathBuf>> {
     let script = format!("POSIX path of (choose file with prompt \"{}\" of type {{\"zip\"}}{loc})", esc(prompt));
     let out = Command::new("osascript").args(["-e", &script]).output().context("could not open the file chooser")?;
     if !out.status.success() {
-        return Ok(None); // cancelled
+        let error = String::from_utf8_lossy(&out.stderr);
+        if error.trim_end().ends_with("(-128)") {
+            return Ok(None);
+        }
+        bail!("macOS couldn't show the file chooser. {}", error.trim());
     }
-    Ok(Some(PathBuf::from(String::from_utf8_lossy(&out.stdout).trim())))
+    let path = String::from_utf8(out.stdout).context("macOS didn't return a readable file path")?;
+    Ok(Some(PathBuf::from(path.strip_suffix('\n').unwrap_or(&path))))
+}
+
+fn show_saved_archive(path: &Path, message: &str) {
+    let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+    if choose(&format!("{message}\n\n{name}"), &["Show in Finder", "Done"], "Done").as_deref() != Some("Show in Finder") {
+        return;
+    }
+    if !Command::new("open").arg("-R").arg(path).status().is_ok_and(|status| status.success()) {
+        info(&format!("The file was saved. Find it at\n\n{}", path.display()));
+    }
 }
 
 fn snapshot_flow(l: &Layout) {
     match create_snapshot(l) {
         Ok((p, n)) => {
-            let _ = Command::new("open").arg("-R").arg(&p).spawn();
-            info(&format!(
-                "Snapshot saved ({n} files).\n\nIt contains a checksum for every file, and the zip's own checksum is saved beside it in a .sha256 file. To be able to prove later that nothing changed, keep a copy of that .sha256 file somewhere other than this Mac."
+            show_saved_archive(&p, &format!(
+                "Snapshot saved for \"{}\" ({n} files).\n\nKeep a copy of the accompanying .sha256 file somewhere separate so you can check the zip for changes later.",
+                l.profile_name
             ));
         }
         Err(e) => alert(&format!("The snapshot could not be created.\n\n{e:#}")),
@@ -6552,7 +6711,7 @@ fn verify_flow(l: &Layout) {
             return;
         }
     };
-    match verify_snapshot_zip(l, &zip) {
+    match verify_snapshot_zip(&zip) {
         Ok((true, t)) => info(&format!("Snapshot verified.\n\n{t}")),
         Ok((false, t)) => alert(&format!("Problem found.\n\n{t}")),
         Err(e) => alert(&format!("The snapshot could not be checked.\n\n{e:#}")),
@@ -6628,28 +6787,61 @@ fn choose_existing_wiki_flow(l: &Layout, proxy: &EventLoopProxy<UserEvent>) {
     let l = l.clone();
     let proxy = proxy.clone();
     thread::spawn(move || {
-        let result = choose_wiki_profile(&l).map_err(|e| format!("{e:#}"));
+        let result = choose_wiki_profile(&l, WikiChooser::Open).map_err(|e| format!("{e:#}"));
         let _ = proxy.send_event(UserEvent::StartupProfileSelected(result));
     });
 }
 
-fn choose_wiki_profile(l: &Layout) -> Result<Option<WikiProfile>> {
+enum WikiChooser {
+    Open,
+    Switch,
+    Rename,
+    Delete,
+}
+
+fn choose_wiki_profile(l: &Layout, intent: WikiChooser) -> Result<Option<WikiProfile>> {
     let profiles = wiki_profiles(&l.support)?
         .into_iter()
         .filter(|profile| profile.wiki.join("doku.php").is_file())
+        .filter(|profile| match intent {
+            WikiChooser::Open | WikiChooser::Switch => profile.id != l.profile_id,
+            WikiChooser::Rename => true,
+            WikiChooser::Delete => profile.id != DEFAULT_WIKI_ID && profile.id != l.profile_id,
+        })
         .collect::<Vec<_>>();
     if profiles.is_empty() {
+        info(match intent {
+            WikiChooser::Open | WikiChooser::Switch => {
+                "No other wiki is available. Use File → Manage Wikis to create a wiki or import a backup."
+            }
+            WikiChooser::Rename => "There are no wikis to rename yet.",
+            WikiChooser::Delete => {
+                "There are no inactive custom wikis to delete. The current wiki and the built-in Default Wiki are protected."
+            }
+        });
         return Ok(None);
     }
     let choices = profiles.iter().map(|profile| format!("\"{}\"", esc(&profile.name))).collect::<Vec<_>>().join(", ");
+    let (prompt, button) = match intent {
+        WikiChooser::Open => ("Choose another wiki to open", "Open"),
+        WikiChooser::Switch => ("Choose a wiki to switch to", "Switch"),
+        WikiChooser::Rename => ("Choose the wiki you want to rename", "Continue"),
+        WikiChooser::Delete => ("Choose a wiki to delete. You’ll confirm before it is deleted.", "Continue"),
+    };
     let script = format!(
-        "choose from list {{{choices}}} with prompt \"Choose a wiki to open\" with title \"{APP_NAME}\""
+        "set chosenWiki to choose from list {{{choices}}} with prompt \"{prompt}\" with title \"{APP_NAME}\" OK button name \"{button}\"\n\
+         if chosenWiki is false then return \"\"\n\
+         return item 1 of chosenWiki"
     );
     let out = Command::new("osascript").args(["-e", &script]).output().context("could not open the wiki chooser")?;
     if !out.status.success() {
+        bail!("macOS could not show the wiki list.");
+    }
+    let chosen = String::from_utf8_lossy(&out.stdout);
+    let chosen = chosen.trim();
+    if chosen.is_empty() {
         return Ok(None);
     }
-    let chosen = String::from_utf8_lossy(&out.stdout).trim().to_string();
     profiles
         .into_iter()
         .find(|profile| profile.name == chosen)
@@ -6783,13 +6975,13 @@ fn build_menu(
     let acc = |m: Modifiers, c: Code| Some(Accelerator::new(m, c));
     let menu = Menu::new();
 
-    let auto_item = CheckMenuItem::with_id("autocheck", "Check for Updates Automatically", true, auto_check, None);
+    let auto_item = CheckMenuItem::with_id("autocheck", "Automatically Check for DokuWiki and PHP Updates", true, auto_check, None);
     let backup_item = CheckMenuItem::with_id("autobackup", "Back Up Automatically (Daily)", true, auto_backup, None);
     let app = Submenu::new(APP_NAME, true);
     app.append_items(&[
         &PredefinedMenuItem::about(None, None),
         &PredefinedMenuItem::separator(),
-        &MenuItem::with_id("checkupdate", "Check for Updates…", true, None),
+        &MenuItem::with_id("checkupdate", "Check for DokuWiki and PHP Updates…", true, None),
         &auto_item,
         &PredefinedMenuItem::separator(),
         &PredefinedMenuItem::services(None),
@@ -6998,8 +7190,19 @@ fn run() -> Result<()> {
     let draft_proxy = update_proxy.clone();
     let startup_page = Arc::new(AtomicBool::new(!open_selected));
     let navigation_startup_page = startup_page.clone();
+    let ipc_startup_page = startup_page.clone();
+    let restoring = Arc::new(AtomicBool::new(false));
+    let navigation_restoring = restoring.clone();
+    let file_activity = Rc::new(RefCell::new(FileActivities::default()));
+    let download_start = file_activity.clone();
+    let download_complete = file_activity.clone();
+    let download_start_proxy = update_proxy.clone();
+    let download_complete_proxy = update_proxy.clone();
     let welcome_html = startup_html(&startup_profile, &startup_profiles);
     let appearance_script = appearance_script(&appearance_mode(&layout));
+    let activity_source = include_str!("file-activity.js");
+    let activity_origin = serde_json::to_string(&origin)?;
+    let file_activity_script = format!("{activity_source}({activity_origin});");
     let initialization_script = format!(
         "{appearance_script}\n{}\n{}\n{}",
         // Prefill new study notes before draft protection records the starting editor text.
@@ -7007,8 +7210,20 @@ fn run() -> Result<()> {
     );
     let webview_builder = WebViewBuilder::new()
         .with_initialization_script(&initialization_script)
+        .with_initialization_script(&file_activity_script)
         .with_ipc_handler(move |message| {
             let uri = message.uri().to_string();
+            if message.body().starts_with("file-activity:") {
+                let app_page = app_path(&draft_origin, &uri).is_some_and(|path|
+                    matches!(path.split(['?', '#']).next(), Some("/doku.php" | "/install.php")));
+                let startup = uri == "about:blank" && ipc_startup_page.load(Ordering::SeqCst);
+                if app_page || startup {
+                    if let Some(event) = file_activity_request(message.body()) {
+                        let _ = draft_proxy.send_event(event);
+                    }
+                }
+                return;
+            }
             if !is_wiki_document(&draft_origin, &uri) {
                 return;
             }
@@ -7019,6 +7234,9 @@ fn run() -> Result<()> {
             }
         })
         .with_navigation_handler(move |u: String| {
+            if navigation_restoring.load(Ordering::SeqCst) {
+                return false;
+            }
             if let Some(action) = startup_action(&u, navigation_startup_page.load(Ordering::SeqCst)) {
                 let _ = action_proxy.send_event(UserEvent::StartupAction(action.to_owned()));
                 false
@@ -7047,11 +7265,18 @@ fn run() -> Result<()> {
                 NewWindowResponse::Deny
             }
         })
-        .with_download_started_handler(|_url: String, dest: &mut PathBuf| {
+        .with_download_started_handler(move |url: String, dest: &mut PathBuf| {
             if let (Some(dir), Some(name)) = (dirs::download_dir(), dest.file_name().map(|n| n.to_owned())) {
-                *dest = unique_path(dir.join(name));
+                *dest = dir.join(name);
             }
+            let message = download_start.borrow_mut().download_started(url, dest);
+            let _ = download_start_proxy.send_event(UserEvent::FileActivityRefresh(message));
             true
+        })
+        .with_download_completed_handler(move |url, path, succeeded| {
+            if let Some(message) = download_complete.borrow_mut().download_finished(&url, path, succeeded) {
+                let _ = download_complete_proxy.send_event(UserEvent::FileActivityRefresh(message));
+            }
         })
         .with_devtools(cfg!(debug_assertions));
     let webview_builder = if open_selected {
@@ -7067,6 +7292,9 @@ fn run() -> Result<()> {
 
     let mut draft_ticket = 0u64;
     let mut pending_leave = None;
+    let mut backup_activity = None::<String>;
+    let mut restore_activity = None::<String>;
+    let mut close_after_restore = false;
     event_loop.run(move |event, _, control_flow| {
         let _ = (&window, &menu); // keep alive
         *control_flow = ControlFlow::Wait;
@@ -7074,6 +7302,25 @@ fn run() -> Result<()> {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => Event::UserEvent(UserEvent::CloseWindow),
             other => other,
         };
+        if restoring.load(Ordering::SeqCst) {
+            match &event {
+                Event::UserEvent(UserEvent::CloseWindow | UserEvent::QuitApp) => {
+                    close_after_restore = true;
+                    return;
+                }
+                Event::UserEvent(UserEvent::Menu(menu_event)) => {
+                    close_after_restore |= menu_event.id.0 == "quit";
+                    return;
+                }
+                Event::UserEvent(action @ (UserEvent::ApplyUpdate { .. } | UserEvent::ApplyPhp { .. })) => {
+                    cancel_prepared_navigation(action, "ArchiveWiki is restoring a backup.");
+                    return;
+                }
+                Event::UserEvent(UserEvent::QuickNote | UserEvent::TodayJournal | UserEvent::StartupAction(_)
+                    | UserEvent::StartupProfileSelected(_) | UserEvent::StartupWikiCreated(_) | UserEvent::WikiCreated(_)) => return,
+                _ => {}
+            }
+        }
         let event = match event {
             Event::UserEvent(UserEvent::DraftCheck { ticket, saved }) => {
                 if !pending_leave.as_ref().is_some_and(|(pending, _)| *pending == ticket) {
@@ -7083,8 +7330,16 @@ fn run() -> Result<()> {
                 if !saved && choose(
                     "Your latest edit could not be confirmed as a saved draft. Keep editing to save the page or copy your text.",
                     &["Leave Anyway", "Keep Editing"],
+                    "Keep Editing",
                 ).as_deref() != Some("Leave Anyway") {
-                    cancel_prepared_navigation(&action, "You chose to keep editing.");
+                    if matches!(action, UserEvent::RestoreBackup { .. }) {
+                        if let Some(id) = restore_activity.take() {
+                            let message = file_activity.borrow_mut().set(id, "Restore canceled. Your wiki is still open.".into(), false, false, None);
+                            refresh_file_activity(&webview, &file_activity.borrow(), &message, &restoring);
+                        }
+                    } else {
+                        cancel_prepared_navigation(&action, "You chose to keep editing.");
+                    }
                     return;
                 }
                 Event::UserEvent(action)
@@ -7092,7 +7347,14 @@ fn run() -> Result<()> {
             Event::UserEvent(action) if leaves_editor(&action) && webview.url().ok().is_some_and(|url|
                 is_wiki_document(&origin, &url)) => {
                 if pending_leave.is_some() {
-                    cancel_prepared_navigation(&action, "ArchiveWiki is finishing another action.");
+                    if matches!(action, UserEvent::RestoreBackup { .. }) {
+                        if let Some(id) = restore_activity.take() {
+                            let message = file_activity.borrow_mut().set(id, "Restore canceled because ArchiveWiki is finishing another action. Choose the backup again.".into(), false, true, None);
+                            refresh_file_activity(&webview, &file_activity.borrow(), &message, &restoring);
+                        }
+                    } else {
+                        cancel_prepared_navigation(&action, "ArchiveWiki is finishing another action.");
+                    }
                     return;
                 }
                 draft_ticket = draft_ticket.wrapping_add(1);
@@ -7140,9 +7402,7 @@ fn run() -> Result<()> {
             }
             Event::UserEvent(UserEvent::StartupAction(action)) => match action.as_str() {
                 "menu" => {
-                    startup_page.store(true, Ordering::SeqCst);
-                    if let Err(error) = webview.load_html(&welcome_html) {
-                        startup_page.store(false, Ordering::SeqCst);
+                    if let Err(error) = open_startup_menu(&webview, &layout, &startup_page) {
                         alert(&format!("The startup menu could not be opened.\n\n{error}"));
                     }
                 }
@@ -7250,44 +7510,119 @@ fn run() -> Result<()> {
                     Err(e) => alert(&format!("The PHP update didn't work, so the previous version was restored.\n\n{e:#}")),
                 });
             }
-            Event::UserEvent(UserEvent::RestoreBackup { profile_id, zip }) => {
-                if profile_id != layout.profile_id {
-                    alert("The active wiki changed before this restore could begin. Please choose the backup again.");
+            Event::UserEvent(UserEvent::FileActivityRefresh(announcement)) =>
+                refresh_file_activity(&webview, &file_activity.borrow(), &announcement, &restoring),
+            Event::UserEvent(UserEvent::FileActivityDismiss(id)) => {
+                file_activity.borrow_mut().dismiss(&id);
+                refresh_file_activity(&webview, &file_activity.borrow(), "", &restoring);
+            }
+            Event::UserEvent(UserEvent::FileActivityReveal(id)) => {
+                if LOCKED.load(Ordering::SeqCst) {
                     return;
                 }
-                server.stop();
-                let mut res = restore_backup(&layout, &zip, true);
-                match start_checked(&layout, port) {
-                    Ok(s) => server = s,
-                    Err(start_error) if res.is_ok() => {
-                        let previous = layout.profile_root.join("restore-previous");
-                        let failed = layout.profile_root.join("restore-failed");
-                        if let Err(rollback_error) = install_staged_restore(&layout.wiki, &previous, &failed) {
-                            alert(&format!("The restored wiki would not start ({start_error:#}), and its previous files could not be put back ({rollback_error:#})."));
-                            *control_flow = ControlFlow::Exit;
-                            return;
+                let path = file_activity.borrow().path(&id);
+                if let Some(path) = path {
+                    let proxy = update_proxy.clone();
+                    thread::spawn(move || {
+                        let mut command = Command::new("open");
+                        if path.is_file() {
+                            command.arg("-R");
                         }
-                        res = Err(anyhow!("The restored wiki did not start ({start_error:#}); the previous pages and settings were restored."));
-                        match start_checked(&layout, port) {
-                            Ok(s) => server = s,
-                            Err(recovery_error) => {
-                                alert(&format!("The previous wiki files were restored, but the server could not restart: {recovery_error:#}"));
-                                *control_flow = ControlFlow::Exit;
-                                return;
-                            }
+                        if !path.exists() || !command.arg(&path).status().is_ok_and(|status| status.success()) {
+                            let _ = proxy.send_event(UserEvent::FileActivityRevealFailed(id));
+                        }
+                    });
+                }
+            }
+            Event::UserEvent(UserEvent::FileActivityRevealFailed(id)) => {
+                let announcement = file_activity.borrow_mut().mark_reveal_failed(&id);
+                if let Some(announcement) = announcement {
+                    refresh_file_activity(&webview, &file_activity.borrow(), &announcement, &restoring);
+                }
+            }
+            Event::UserEvent(UserEvent::ManualBackupFinished(result)) => {
+                if let Some(id) = backup_activity.take() {
+                    let (message, failed, path) = match result {
+                        Ok(path) => (format!("Backup saved as “{}” for “{}”.", filename(&path), layout.profile_name), false, Some(path)),
+                        Err(error) => {
+                            eprintln!("Manual backup failed: {error}");
+                            (format!("Backup for “{}” couldn't be saved. Your wiki is still open. Try Back Up Now again.", layout.profile_name), true, None)
+                        }
+                    };
+                    let message = file_activity.borrow_mut().set(id, message, false, failed, path);
+                    refresh_file_activity(&webview, &file_activity.borrow(), &message, &restoring);
+                }
+            }
+            Event::UserEvent(UserEvent::RestoreSelected { profile_id, result }) => match result {
+                Ok(Some(zip)) => {
+                    let _ = update_proxy.send_event(UserEvent::RestoreBackup { profile_id, zip });
+                }
+                result => {
+                    if let Some(id) = restore_activity.take() {
+                        let failed = result.is_err();
+                        if failed || file_activity.borrow().contains(&id) {
+                            let message = match result {
+                                Err(error) => format!("The restore couldn't start. {error}"),
+                                Ok(_) => "Restore canceled. Your wiki is still open.".into(),
+                            };
+                            let message = file_activity.borrow_mut().set(id, message, false, failed, None);
+                            refresh_file_activity(&webview, &file_activity.borrow(), &message, &restoring);
                         }
                     }
-                    Err(e) => {
-                        alert(&format!("Could not restart the wiki server: {e:#}"));
+                }
+            },
+            Event::UserEvent(UserEvent::RestoreProgress(message)) => {
+                if let Some(id) = &restore_activity {
+                    let message = file_activity.borrow_mut().set(id.clone(), message, true, false, None);
+                    refresh_file_activity(&webview, &file_activity.borrow(), &message, &restoring);
+                }
+            }
+            Event::UserEvent(UserEvent::RestoreBackup { profile_id, zip }) => {
+                let Some(id) = restore_activity.clone() else { return };
+                if profile_id != layout.profile_id {
+                    restore_activity = None;
+                    let message = file_activity.borrow_mut().set(id, "The active wiki changed. Choose the backup again from the wiki you want to restore.".into(), false, true, None);
+                    refresh_file_activity(&webview, &file_activity.borrow(), &message, &restoring);
+                    return;
+                }
+                restoring.store(true, Ordering::SeqCst);
+                let message = file_activity.borrow_mut().set(id, format!("Preparing to restore “{}”…", layout.profile_name), true, false, None);
+                refresh_file_activity(&webview, &file_activity.borrow(), &message, &restoring);
+                close_wiki_popups(&webview);
+                server.stop();
+                let (l, p) = (layout.clone(), update_proxy.clone());
+                thread::spawn(move || {
+                    let result = restore_and_restart(&l, &zip, port, |message| {
+                        let _ = p.send_event(UserEvent::RestoreProgress(message));
+                    }).map_err(|error| format!("{error:#}"));
+                    let _ = p.send_event(UserEvent::RestoreFinished(result));
+                });
+            }
+            Event::UserEvent(UserEvent::RestoreFinished(result)) => {
+                restoring.store(false, Ordering::SeqCst);
+                let Some(id) = restore_activity.take() else { return };
+                let (checked, outcome) = match result {
+                    Ok(restored) => restored,
+                    Err(error) => {
+                        alert(&format!("The wiki couldn't reopen.\n\n{error}"));
                         *control_flow = ControlFlow::Exit;
                         return;
                     }
+                };
+                server = checked;
+                if close_after_restore {
+                    server.stop();
+                    *control_flow = ControlFlow::Exit;
+                    return;
                 }
+                let (message, failed, path) = match outcome {
+                    Ok(path) => (format!("Backup restored for “{}”. Your previous wiki was saved as “{}”.", layout.profile_name, filename(&path)), false, Some(path)),
+                    Err(error) => (error, true, None),
+                };
+                let message = file_activity.borrow_mut().set(id, message, false, failed, path);
+                refresh_file_activity(&webview, &file_activity.borrow(), &message, &restoring);
+                startup_page.store(false, Ordering::SeqCst);
                 let _ = webview.load_url(&start_url(&layout, &origin));
-                thread::spawn(move || match res {
-                    Ok(()) => info("Backup restored. Your previous wiki was saved as a pre-restore backup in this wiki's backup folder."),
-                    Err(e) => alert(&format!("The restore didn't complete.\n\n{e:#}")),
-                });
             }
             Event::UserEvent(UserEvent::WikiCreated(result)) => match result {
                 Ok(profile) => {
@@ -7306,7 +7641,11 @@ fn run() -> Result<()> {
                 if !LOCKED.load(Ordering::SeqCst) {
                     window.set_visible(true);
                     window.set_focus();
-                    let _ = webview.load_url(&format!("{origin}/doku.php?id=journal:note_{}&do=edit", stamp("+%Y-%m-%d_%H%M%S")));
+                    let timestamp = stamp("+%Y-%m-%d_%H%M%S");
+                    let nonce = random_token();
+                    let _ = webview.load_url(&format!(
+                        "{origin}/doku.php?id=journal:note_{timestamp}_{}&do=edit", &nonce[..8]
+                    ));
                 }
             }
             Event::UserEvent(UserEvent::TodayJournal) => {
@@ -7364,9 +7703,7 @@ fn run() -> Result<()> {
                     *control_flow = ControlFlow::Exit;
                 }
                 "startupmenu" => {
-                    startup_page.store(true, Ordering::SeqCst);
-                    if let Err(error) = webview.load_html(&welcome_html) {
-                        startup_page.store(false, Ordering::SeqCst);
+                    if let Err(error) = open_startup_menu(&webview, &layout, &startup_page) {
                         alert(&format!("The startup menu could not be opened.\n\n{error}"));
                     }
                 }
@@ -7390,7 +7727,7 @@ fn run() -> Result<()> {
                     }
                 }
                 "switchwiki" => {
-                    match choose_wiki_profile(&layout) {
+                    match choose_wiki_profile(&layout, WikiChooser::Switch) {
                         Ok(Some(profile)) => {
                             if let Err(e) = switch_profile(&layout, &profile, port, &mut server, control_flow) {
                                 alert(&format!("{e:#}"));
@@ -7400,7 +7737,7 @@ fn run() -> Result<()> {
                         Err(e) => alert(&format!("The wiki chooser could not be opened.\n\n{e:#}")),
                     }
                 }
-                "renamewiki" => match choose_wiki_profile(&layout) {
+                "renamewiki" => match choose_wiki_profile(&layout, WikiChooser::Rename) {
                     Ok(Some(profile)) => match prompt_wiki_rename(&profile) {
                         Ok(Some(name)) => {
                             let backups_root = if profile.id == DEFAULT_WIKI_ID {
@@ -7432,7 +7769,7 @@ fn run() -> Result<()> {
                     Ok(None) => {}
                     Err(e) => alert(&format!("The wiki chooser could not be opened.\n\n{e:#}")),
                 },
-                "deletewiki" => match choose_wiki_profile(&layout) {
+                "deletewiki" => match choose_wiki_profile(&layout, WikiChooser::Delete) {
                     Ok(Some(profile)) if profile.id == DEFAULT_WIKI_ID => {
                         alert("The built-in Default Wiki is protected and cannot be deleted.");
                     }
@@ -7454,10 +7791,17 @@ fn run() -> Result<()> {
                     let _ = Command::new("open").arg(layout.support.join("wikis")).spawn();
                 }
                 "backup" => {
-                    let l = layout.clone();
-                    thread::spawn(move || match backup(&l, "wiki-backup") {
-                        Ok(p) => { let _ = Command::new("open").arg("-R").arg(p).spawn(); }
-                        Err(e) => alert(&format!("Backup failed: {e:#}")),
+                    if backup_activity.is_some() || restore_activity.is_some() {
+                        return;
+                    }
+                    let (l, p) = (layout.clone(), update_proxy.clone());
+                    let id = file_activity.borrow_mut().next_id();
+                    let message = file_activity.borrow_mut().set(id.clone(), format!("Saving a backup of “{}”…", layout.profile_name), true, false, None);
+                    backup_activity = Some(id);
+                    refresh_file_activity(&webview, &file_activity.borrow(), &message, &restoring);
+                    thread::spawn(move || {
+                        let result = backup(&l, "wiki-backup").map_err(|error| format!("{error:#}"));
+                        let _ = p.send_event(UserEvent::ManualBackupFinished(result));
                     });
                 }
                 "search" => {
@@ -7550,11 +7894,16 @@ fn run() -> Result<()> {
                     thread::spawn(move || verify_flow(&l));
                 }
                 "restore" => {
+                    if backup_activity.is_some() || restore_activity.is_some() {
+                        return;
+                    }
+                    restore_activity = Some(file_activity.borrow_mut().next_id());
                     let (l, p) = (layout.clone(), update_proxy.clone());
                     thread::spawn(move || {
-                        if let Err(e) = restore_flow(&l, &p) {
-                            alert(&format!("The restore could not be started.\n\n{e:#}"));
-                        }
+                        let result = restore_flow(&l, |message| {
+                            let _ = p.send_event(UserEvent::RestoreProgress(message));
+                        }).map_err(|error| format!("{error:#}"));
+                        let _ = p.send_event(UserEvent::RestoreSelected { profile_id: l.profile_id, result });
                     });
                 }
                 "autobackup" => {
@@ -7653,6 +8002,41 @@ mod tests {
                 let expected = if customized { format!("{previous}\nMy reference list.\n") } else { refreshed.to_owned() };
                 assert_eq!(std::fs::read_to_string(wiki.join(path)).unwrap(), expected);
             }
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn bible_reader_help_upgrade_refreshes_only_the_stock_guide() {
+        let root = std::env::temp_dir().join(format!("archivewiki-bible-reader-help-{}", super::random_token()));
+        let stock_guide = include_str!("starter/legacy/bible_study_start_v42.txt");
+        let refreshed_guide = include_str!("starter/bible/start.txt");
+        let custom_guide = format!("{stock_guide}\nMy reference list.\n");
+
+        for (name, original, expected) in [
+            ("stock", Some(stock_guide), Some(refreshed_guide)),
+            ("custom", Some(custom_guide.as_str()), Some(custom_guide.as_str())),
+            ("deleted", None, None),
+        ] {
+            let wiki = root.join(name);
+            let guide = wiki.join("data/pages/bible/start.txt");
+            let unrelated = wiki.join("data/pages/genealogy/chart.txt");
+            std::fs::create_dir_all(guide.parent().unwrap()).unwrap();
+            std::fs::create_dir_all(unrelated.parent().unwrap()).unwrap();
+            if let Some(original) = original {
+                std::fs::write(&guide, original).unwrap();
+            }
+            std::fs::write(&unrelated, "My recreated chart page.").unwrap();
+            std::fs::write(wiki.join(".archivewiki-starter"), "42").unwrap();
+
+            install_starter(&wiki).unwrap();
+
+            match expected {
+                Some(expected) => assert_eq!(std::fs::read_to_string(&guide).unwrap(), expected),
+                None => assert!(!guide.exists()),
+            }
+            assert_eq!(std::fs::read_to_string(&unrelated).unwrap(), "My recreated chart page.");
+            assert_eq!(std::fs::read_to_string(wiki.join(".archivewiki-starter")).unwrap(), super::STARTER_VERSION.to_string());
         }
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -8031,7 +8415,7 @@ mod tests {
         assert!(APP_UI_SCRIPT.contains("What is one small moment from today worth remembering?"));
         assert!(APP_UI_SCRIPT.contains("Save prompt"));
         assert!(APP_UI_SCRIPT.contains("Prompt: "));
-        assert!(APP_UI_SCRIPT.contains("aria-label=\"Startup menu\""));
+        assert!(APP_UI_SCRIPT.contains("title=\"Return to the Wiki Menu\""));
         assert!(APP_UI_SCRIPT.contains("archivewiki://startup/menu"));
         assert!(APP_UI_SCRIPT.contains("getElementById(\"wiki__text\")"));
         assert!(APP_UI_SCRIPT.contains("addForm.className = \"aw-dos-prompt-add\""));
@@ -8517,6 +8901,22 @@ mod tests {
         assert!(!unfinished.contains("Create your first wiki"));
 
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn reopened_startup_menu_reflects_completed_setup_and_renaming() {
+        let support = std::env::temp_dir().join(format!("archivewiki-startup-refresh-{}", super::random_token()));
+        let before = super::current_startup_html(&support, "default").unwrap();
+        assert!(before.contains("Create your first wiki"));
+
+        std::fs::create_dir_all(support.join("wiki/conf")).unwrap();
+        std::fs::write(support.join("wiki/conf/local.php"), "<?php").unwrap();
+        std::fs::write(support.join("wikis/default/name"), "New archive title").unwrap();
+        let after = super::current_startup_html(&support, "default").unwrap();
+        assert!(after.contains("Continue with New archive title"));
+        assert!(!after.contains("Create your first wiki"));
+
+        std::fs::remove_dir_all(support).unwrap();
     }
 
     #[test]

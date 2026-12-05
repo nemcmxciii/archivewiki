@@ -1,6 +1,42 @@
 (function () {
   const writingViewKey = "archivewiki.simple-writing-view";
 
+  function preparePreview(editor, box) {
+    if (window.JSINFO?.ACT !== "preview") return;
+    const start = box.parentElement.querySelector(":scope > #scroll__here");
+    const preview = box.parentElement.querySelector(":scope > .preview");
+    if (!start || !preview) return;
+
+    let heading = start.nextElementSibling;
+    if (!heading?.matches("h1, h2")) {
+      heading = document.createElement("h2");
+      heading.textContent = "Page preview";
+      preview.before(heading);
+    }
+    heading.tabIndex = -1;
+
+    const resume = document.createElement("button");
+    resume.type = "button";
+    resume.textContent = "Return to editing";
+    resume.setAttribute("aria-controls", editor.id);
+    resume.addEventListener("click", () => {
+      editor.focus({ preventScroll: true });
+      editor.scrollIntoView({ block: "center" });
+    });
+    const actions = document.createElement("p");
+    actions.append(resume);
+    preview.before(actions);
+
+    function moveFocus() {
+      // DokuWiki focuses the textarea while initializing. Leave any other interaction alone.
+      if (document.activeElement !== editor && document.activeElement !== document.body) return;
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: "center" });
+    }
+    if (document.readyState === "complete") requestAnimationFrame(moveFocus);
+    else window.addEventListener("load", () => requestAnimationFrame(moveFocus), { once: true });
+  }
+
   function installEditorUi() {
     const editor = document.querySelector("#dw__editform textarea#wiki__text");
     if (!editor || document.getElementById("archivewiki-page-content-label")) return;
@@ -18,6 +54,7 @@
     // Keep screen-reader browse navigation around the standard form controls.
     if (box.getAttribute("role") === "application") box.removeAttribute("role");
     if (editor.readOnly) return;
+    preparePreview(editor, box);
 
     const advancedTools = box.querySelector(":scope > .toolbar");
     if (!advancedTools) return;

@@ -5,6 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const script = readFileSync(path.join(__dirname, '../src/drafts.js'), 'utf8');
+const editorUi = readFileSync(path.join(__dirname, '../src/editor-ui.js'), 'utf8');
 const settled = () => new Promise(resolve => setImmediate(resolve));
 const saved = { ok: true, json: async () => ({ saved: true }) };
 
@@ -12,6 +13,9 @@ function openEditor(fetch) {
   const messages = [];
   const editorEvents = {};
   const pageEvents = {};
+  const statusNodes = [];
+  const timers = new Map();
+  let timerId = 0;
   const fields = { id: { value: 'journal:test' } };
   const form = { elements: { namedItem: name => fields[name] }, prepend() {} };
   const editor = {
@@ -22,7 +26,17 @@ function openEditor(fetch) {
   const document = {
     readyState: 'complete',
     querySelector: () => editor,
-    createElement: () => ({ setAttribute() {} }),
+    createElement() {
+      let text = '';
+      const changes = [];
+      const node = {
+        changes, setAttribute() {},
+        get textContent() { return text; },
+        set textContent(value) { text = value; changes.push(value); },
+      };
+      statusNodes.push(node);
+      return node;
+    },
     getElementById: () => null,
     addEventListener: (type, listener) => { pageEvents[type] = listener; },
   };
@@ -30,10 +44,21 @@ function openEditor(fetch) {
   vm.runInNewContext(script, {
     window, document, fetch, URLSearchParams, AbortController,
     location: { pathname: '/doku.php' },
-    setTimeout: () => 1,
-    clearTimeout() {},
+    setTimeout(callback, delay) {
+      const id = ++timerId;
+      timers.set(id, { callback, delay });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
   });
-  return { editor, form, editorEvents, pageEvents, window, messages };
+  return {
+    editor, form, editorEvents, pageEvents, window, messages, statusNodes,
+    startAutosave() {
+      const [id, timer] = [...timers].find(([, entry]) => entry.delay === 300);
+      timers.delete(id);
+      timer.callback();
+    },
+  };
 }
 
 for (const latestWriteSucceeds of [true, false]) {
@@ -84,3 +109,87 @@ for (const action of ['save', 'cancel']) {
     assert.equal(buttonClicks, 1);
   });
 }
+
+test('draft progress stays visible while announcements report meaningful changes', async () => {
+  const responses = [saved, saved, { ok: false }, saved];
+  const page = openEditor(async () => responses.shift());
+  const [status, announcement] = page.statusNodes;
+  for (const text of ['First thought', 'Second thought', 'Third thought', 'Fourth thought']) {
+    page.editor.value = text;
+    page.editorEvents.input();
+    page.startAutosave();
+    assert.equal(status.textContent, 'Saving draft…');
+    await settled();
+  }
+  assert.equal(status.textContent, 'Draft saved');
+  assert.equal(announcement.changes[0], 'Draft saved');
+  assert.match(announcement.changes[1], /Draft could not be saved/);
+  assert.equal(announcement.changes[2], 'Draft saved');
+  assert.equal(announcement.changes.length, 3);
+});
+
+test('draft recovery uses natural tab order', () => {
+  const buttons = ['recover', 'draftdel', 'show'].map((action, index) => ({
+    action, tabindex: index + 1,
+    removeAttribute(name) { delete this[name]; },
+  }));
+  const form = {
+    querySelector: selector => selector === 'button[name="do[recover]"]' ? buttons[0] : null,
+    querySelectorAll: () => buttons,
+  };
+  const document = {
+    readyState: 'complete',
+    querySelector: () => null,
+    getElementById: id => id === 'dw__editform' ? form : null,
+  };
+  vm.runInNewContext(script, {
+    window: { JSINFO: { id: 'journal:test' } },
+    document, URLSearchParams, location: { pathname: '/doku.php', search: '?do=draft' },
+  });
+  assert.deepEqual(buttons.map(button => button.tabindex), [undefined, undefined, undefined]);
+});
+
+test('preview focuses its heading and provides a direct return to the editor', () => {
+  const order = [];
+  const created = [];
+  const heading = { matches: () => true };
+  const preview = { before: action => { assert.equal(action.children[0].textContent, 'Return to editing'); } };
+  const box = {
+    getAttribute: () => 'application',
+    removeAttribute() {},
+    querySelector: () => null,
+    parentElement: {
+      querySelector: selector => selector === ':scope > #scroll__here' ? { nextElementSibling: heading } : preview,
+    },
+  };
+  const editor = { id: 'wiki__text', form: { closest: () => box }, before() {} };
+  const document = {
+    readyState: 'complete',
+    activeElement: editor,
+    getElementById: () => null,
+    querySelector: () => editor,
+    createElement(tag) {
+      const node = {
+        tag, children: [], attrs: {},
+        append(child) { this.children.push(child); },
+        setAttribute(name, value) { this.attrs[name] = value; },
+        addEventListener(type, listener) { this[type] = listener; },
+      };
+      created.push(node);
+      return node;
+    },
+  };
+  for (const [target, name] of [[heading, 'preview'], [editor, 'editor']]) {
+    target.focus = () => { order.push(name); document.activeElement = target; };
+    target.scrollIntoView = () => {};
+  }
+  vm.runInNewContext(editorUi, {
+    window: { JSINFO: { ACT: 'preview' } }, document, requestAnimationFrame: callback => callback(),
+  });
+  assert.equal(heading.tabIndex, -1);
+  const button = created.find(node => node.tag === 'button');
+  assert.equal(button.attrs['aria-controls'], 'wiki__text');
+  assert.deepEqual(order, ['preview']);
+  button.click();
+  assert.deepEqual(order, ['preview', 'editor']);
+});

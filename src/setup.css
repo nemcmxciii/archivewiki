@@ -17,6 +17,11 @@
 }
 .archivewiki-setup fieldset { margin: 1rem 0; padding: .9rem; }
 .archivewiki-setup legend { font-weight: 700; padding: 0 .4em; }
+.archivewiki-setup-field-error {
+  margin: .3rem 0 .6rem;
+  color: var(--aw-terminal-error);
+  font-weight: 700;
+}
 .archivewiki-setup details { margin: .9rem 0; }
 .archivewiki-setup summary { width: fit-content; cursor: pointer; }
 .archivewiki-setup-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
@@ -26,7 +31,7 @@
   border: 1px solid var(--aw-terminal-line);
 }
 .archivewiki-setup-action { display: inline-block; text-decoration: underline; }
-.archivewiki-setup :is(a, summary, legend):focus-visible, .archivewiki-setup h1:focus {
+.archivewiki-setup :is(a, summary):focus-visible, .archivewiki-setup :is(h1, h2, legend):focus {
   outline: 2px solid var(--aw-terminal-focus);
   outline-offset: 3px;
 }

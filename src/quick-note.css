@@ -1,0 +1,55 @@
+.dokuwiki .aw-quick-note-active > :is(.aw-editor-controls, .toolbar),
+.dokuwiki .aw-quick-note-active :is(.summary, #size__ctl, #wiki__text, #archivewiki-page-content-label, #edbtn__preview) {
+  display: none;
+}
+
+.dokuwiki #aw-quick-note-title {
+  box-sizing: border-box;
+  display: block;
+  margin-block: .25rem .75rem;
+  width: min(100%, 32rem);
+}
+
+.dokuwiki .aw-quick-note-formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem;
+  margin-block-end: .5rem;
+}
+
+.dokuwiki .aw-quick-note-formats button[aria-pressed="true"] {
+  color: var(--aw-terminal-selection-text);
+  background: var(--aw-terminal-accent);
+}
+
+.dokuwiki #aw-quick-note-body {
+  box-sizing: border-box;
+  min-height: 10rem;
+  padding: .65rem;
+  border: 1px solid var(--aw-terminal-line);
+  color: var(--aw-terminal-text);
+  background: var(--aw-terminal-field);
+  font: 1.1rem/1.55 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.dokuwiki #aw-quick-note-body :is(h2, p, ul) {
+  margin-block: .3rem .75rem;
+  margin-inline-start: 0;
+}
+
+.dokuwiki #aw-quick-note-body ul {
+  padding-inline-start: 1.25rem;
+}
+
+.dokuwiki .aw-quick-note details {
+  margin-block: .75rem;
+}
+
+.dokuwiki .aw-quick-note summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.dokuwiki .aw-quick-note-feedback:empty { display: none; }

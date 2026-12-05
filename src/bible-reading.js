@@ -78,6 +78,52 @@
     return content;
   }
 
+  function chapterLinks(id) {
+    const [, bookId, chapter] = id.split(':');
+    const references = window.archivewikiBibleReferences;
+    const book = references?.book(bookId);
+    const index = book?.chapters.indexOf(Number(chapter)) ?? -1;
+    if (index === -1) return null;
+
+    const nav = document.createElement('nav');
+    nav.className = 'aw-bible-chapter-links';
+    nav.setAttribute('aria-label', 'Adjacent chapters');
+    for (const [offset, label, relation] of [[-1, 'Previous', 'prev'], [1, 'Next', 'next']]) {
+      const adjacent = book.chapters[index + offset];
+      if (adjacent === undefined) continue;
+      const link = document.createElement('a');
+      const title = references.format({ book, chapter: adjacent, firstVerse: null });
+      link.textContent = `${label} chapter – ${title}`;
+      link.rel = relation;
+      link.href = `/doku.php?${new URLSearchParams({ id: `bible:${book.id}:${adjacent}` })}`;
+      nav.append(link);
+    }
+    return nav.firstChild ? nav : null;
+  }
+
+  function chapterOutline(text) {
+    const headings = text.querySelectorAll('.aw-bible-section');
+    if (headings.length < 2) return null;
+
+    const outline = document.createElement('details');
+    outline.className = 'aw-bible-outline';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Chapter outline';
+    const sections = document.createElement('ul');
+    headings.forEach((heading, index) => {
+      heading.id = `aw-bible-section-${index + 1}`;
+      heading.tabIndex = -1;
+      const link = document.createElement('a');
+      link.textContent = normalized(heading.textContent);
+      link.href = `#${heading.id}`;
+      const item = document.createElement('li');
+      item.append(link);
+      sections.append(item);
+    });
+    outline.append(summary, sections);
+    return outline;
+  }
+
   function install(page, id) {
     const [first, last] = page.querySelectorAll('hr');
     if (!first || !last || first.parentNode !== last.parentNode) return null;
@@ -106,6 +152,8 @@
 
     // A customized chapter retains its own layout and inline elements.
     if (!text.firstChild) text.append(...nodes);
+    const navigation = [chapterLinks(id), chapterOutline(text)].filter(Boolean);
+    if (navigation.length) first.before(...navigation);
     first.after(text);
     return text;
   }

@@ -24,8 +24,8 @@ jobs:
           bash -n "Build ArchiveWiki.command"
       - name: Verify lockfile
         run: cargo test --locked
-      - name: Test draft editor
-        run: node --test scripts/test-editor-drafts.cjs
+      - name: Test editing and search
+        run: node --test scripts/test-editor-drafts.cjs scripts/test-quick-note.cjs scripts/test-search-ui.cjs
       - name: Test WEB Bible study
         run: |
           python3 scripts/generate-bible-catalog.py --check
@@ -33,7 +33,7 @@ jobs:
           node --test scripts/test-bible-references.cjs scripts/test-bible-study.cjs scripts/test-bible-note-links.cjs
           node --test scripts/test-bible-reading.cjs scripts/test-bible-translation-notes.cjs
       - name: Check formatting
-        run: rustfmt --edition 2021 --check src/archive.rs src/snapshot.rs
+        run: rustfmt --edition 2021 --check src/archive.rs src/snapshot.rs src/file_activity.rs
       - name: Run Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
 

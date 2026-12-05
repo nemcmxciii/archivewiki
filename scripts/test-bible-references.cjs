@@ -46,12 +46,30 @@ test('numbered books and alternate editions resolve to distinct chapters', () =>
   assert.equal(bible.format(psalm), 'Psalm 151:2–3');
 });
 
+test('one-chapter books accept verse shorthand and retain existing chapter references', () => {
+  assertReference('Jude 5', 'jude', 1, 5);
+  assertReference('2 John 8', '2_john', 1, 8);
+  assertReference('Philemon 6', 'philemon', 1, 6);
+  assertReference('II Jn. 8–10', '2_john', 1, 8, 10);
+  assertReference('Jude 1–5', 'jude', 1, 1, 5);
+  assertReference('Jude 1', 'jude', 1);
+  assertReference('Jude 1:1', 'jude', 1, 1);
+  assert.equal(bible.format(bible.parse('Jude 5')), 'Jude 1:5');
+});
+
 test('checks chapter availability and rejects malformed or ambiguous inputs', () => {
   for (const input of [null, '', 'Jud 3', '3:16', 'John 0', 'John 22', 'John 3:0', 'John 3:0-1', 'John 3:17-16',
-    'John 3:16-4:1', 'John 3:16,17', 'Jude 2:1', 'Genesis 500:1', 'unknown 3:16']) {
+    'John 3:16-4:1', 'John 3:16,17', 'John 3-4', 'Jude 2:1', 'Jude 0', 'Jude 5–1', 'Genesis 500:1', 'unknown 3:16']) {
     assert.equal(bible.parse(input), null, String(input));
   }
   assert.equal(bible.book('__proto__'), null);
+});
+
+test('formats verse ranges from visible markers while preserving gaps', () => {
+  const markers = new Map([[8, {}], [3, {}], [5, {}], [7, {}], [1, {}], [2, {}]]);
+  assert.equal(bible.formatVerseRanges(markers.keys()), '1–3, 5, 7–8');
+  assert.equal(bible.formatVerseRanges([1, 4, 4]), '1, 4');
+  assert.equal(bible.formatVerseRanges([]), '');
 });
 
 test('every catalog entry maps to its bundled pages and round-trips in display form', () => {

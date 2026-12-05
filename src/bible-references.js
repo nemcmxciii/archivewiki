@@ -136,11 +136,18 @@
       return reference(psalmBook, 1, Number(psalm[2]), Number(psalm[3] || psalm[2]));
     }
 
-    var match = text.match(/^(.+?)\s*([0-9]{1,3})(?:\s*[:.]\s*([0-9]{1,3})(?:\s*[-\u2010-\u2015\u2212]\s*([0-9]{1,3}))?)?$/u);
+    var match = text.match(/^(.+?)\s*([0-9]{1,3})(?:\s*[:.]\s*([0-9]{1,3}))?(?:\s*[-\u2010-\u2015\u2212]\s*([0-9]{1,3}))?$/u);
     if (!match) return null;
+    var book = byName.get(bookKey(match[1]));
+    var chapter = Number(match[2]);
     var firstVerse = match[3] === undefined ? null : Number(match[3]);
     var lastVerse = match[4] === undefined ? firstVerse : Number(match[4]);
-    return reference(byName.get(bookKey(match[1])), Number(match[2]), firstVerse, lastVerse);
+    // Keep the bare chapter number as a chapter link and accept other numbers or a range as verses.
+    if (firstVerse === null && book?.chapters.length === 1 && (chapter !== book.chapters[0] || lastVerse !== null)) {
+      return reference(book, book.chapters[0], chapter, lastVerse ?? chapter);
+    }
+    if (firstVerse === null && lastVerse !== null) return null;
+    return reference(book, chapter, firstVerse, lastVerse);
   }
 
   function format(ref) {
@@ -155,10 +162,26 @@
     return label;
   }
 
+  function formatVerseRanges(verses) {
+    var sorted = Array.from(new Set(verses)).sort(function (a, b) { return a - b; });
+    var ranges = [];
+    for (var i = 0; i < sorted.length; i++) {
+      var first = sorted[i];
+      var last = first;
+      while (sorted[i + 1] === last + 1) {
+        i++;
+        last = sorted[i];
+      }
+      ranges.push(first === last ? String(first) : first + "–" + last);
+    }
+    return ranges.join(", ");
+  }
+
   window.archivewikiBibleReferences = Object.freeze({
     books: books,
     book: function (id) { return byId.get(id) || null; },
     parse: parse,
-    format: format
+    format: format,
+    formatVerseRanges: formatVerseRanges
   });
 })();

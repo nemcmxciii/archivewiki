@@ -51,6 +51,50 @@
 .aw-bible-note-reference,
 .aw-bible-note-return { text-decoration: underline; }
 
+.aw-bible-chapter-links,
+.aw-bible-outline {
+  box-sizing: border-box;
+  max-inline-size: 72ch;
+  margin-block: .65rem;
+  overflow-wrap: anywhere;
+}
+
+.aw-bible-chapter-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+}
+
+.aw-bible-chapter-links a,
+.aw-bible-outline a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2rem;
+  max-inline-size: 100%;
+  text-decoration: underline;
+}
+
+.aw-bible-outline {
+  border: 1px solid var(--aw-terminal-line, currentColor);
+  background: var(--aw-terminal-surface, transparent);
+}
+
+.aw-bible-outline summary {
+  box-sizing: border-box;
+  min-block-size: 2.75rem;
+  padding: .55rem .7rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.aw-bible-outline ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+  gap: .15rem 1rem;
+  margin: 0;
+  padding: 0 .7rem .5rem 1.75rem;
+}
+
 .aw-bible-skip,
 .aw-bible-inline-study {
   display: inline-flex;
@@ -59,7 +103,6 @@
   max-inline-size: 100%;
   font-family: var(--aw-terminal-font, monospace);
 }
-.aw-bible-text .aw-bible-inline-study { margin-block: .15rem .85rem; }
 
 :is(.aw-bible-text, .aw-bible-verse, .aw-bible-translation-notes,
     .aw-bible-note-reference, .aw-bible-note-return) {
@@ -73,14 +116,16 @@
     background: var(--aw-terminal-accent, #b2edac);
   }
   .aw-bible-text .aw-bible-verse:focus,
-  :is(.aw-bible-skip, .aw-bible-inline-study, .aw-bible-note-reference, .aw-bible-note-return):focus-visible {
+  .aw-bible-text .aw-bible-section:focus,
+  :is(.aw-bible-skip, .aw-bible-inline-study, .aw-bible-note-reference, .aw-bible-note-return,
+      .aw-bible-chapter-links a, .aw-bible-outline a, .aw-bible-outline summary):focus-visible {
     outline: 2px solid var(--aw-terminal-focus, #cef7c8);
     outline-offset: 2px;
   }
 }
 
 @media print {
-  .aw-bible-skip, .aw-bible-inline-study { display: none; }
+  .aw-bible-skip, .aw-bible-inline-study, .aw-bible-chapter-links, .aw-bible-outline { display: none; }
   .aw-bible-text, .aw-bible-translation-notes { max-inline-size: none; font-size: 1em; }
   .aw-bible-text .aw-bible-verse.aw-bible-selected { color: inherit; background: transparent; outline: none; }
   .aw-bible-section, .aw-bible-notes-heading { break-after: avoid; }

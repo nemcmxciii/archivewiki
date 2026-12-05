@@ -66,3 +66,179 @@ test('opening a saved passage note does not add scaffolding to its contents', ()
     assert.equal(openNote({ date: '1796297989', text, action }).editor.value, text);
   }
 });
+
+function openChapter({ url = 'http://localhost/doku.php?id=bible:john:3', remote } = {}) {
+  const nodes = [];
+  const address = new URL(url);
+  const location = {
+    get href() { return address.href; },
+    set href(value) { address.href = new URL(value, address).href; },
+    get hash() { return address.hash; },
+    set hash(value) { address.hash = value; },
+    get pathname() { return address.pathname; },
+    get search() { return address.search; },
+    get searchParams() { return address.searchParams; },
+  };
+  const events = {};
+  let focused;
+  function element(tagName, textContent = '') {
+    const attrs = {};
+    const children = [];
+    const classes = new Set();
+    const listeners = {};
+    const node = {
+      tagName, textContent, attrs, children, classes, listeners, value: '',
+      classList: { add: name => classes.add(name), remove: name => classes.delete(name) },
+      setAttribute(name, value) { attrs[name] = value; },
+      removeAttribute(name) { delete attrs[name]; },
+      addEventListener(name, callback) { listeners[name] = callback; },
+      append(...elements) { children.push(...elements); },
+      remove() { this.removed = true; },
+      after() {},
+      before(element) { this.preceding = element; },
+      focus() { focused = this; },
+      scrollIntoView() {},
+    };
+    nodes.push(node);
+    return node;
+  }
+  function chapter(verseLabels) {
+    const markers = verseLabels.map(label => element('STRONG', label));
+    const elements = [element('HR'), ...markers, element('HR')];
+    const heading = element('h1');
+    return {
+      querySelector: () => heading,
+      querySelectorAll: selector => selector === 'a[href]' ? [] : elements,
+    };
+  }
+  const page = chapter(['15', '16', '17–18', '20']);
+  const document = {
+    readyState: 'complete',
+    head: element('head'),
+    querySelector: () => page,
+    getElementById: () => null,
+    createElement(tag) {
+      if (tag !== 'template') return element(tag);
+      return {
+        set innerHTML(text) {
+          const page = chapter(JSON.parse(text));
+          this.content = { querySelector: () => page, getElementById: () => null };
+        },
+      };
+    },
+  };
+  const history = {
+    pushState(_, __, next) { location.href = next; },
+    replaceState(_, __, next) { location.href = next; },
+  };
+  vm.runInNewContext(`${references}\n${study}`, {
+    window: { addEventListener: (name, callback) => { events[name] = callback; } },
+    document, location, history, URL, URLSearchParams, AbortController,
+    setTimeout, clearTimeout,
+    fetch: remote,
+  });
+  const find = predicate => nodes.find(node => !node.removed && predicate(node));
+  const input = find(node => node.id === 'aw-bible-passage');
+  return {
+    location, input,
+    selection: () => find(node => node.className === 'aw-bible-selection'),
+    marker: label => find(node => node.tagName === 'STRONG' && node.textContent === label),
+    status: () => find(node => node.id === 'aw-bible-passage-status').textContent,
+    focus: () => focused,
+    help: () => find(node => node.id === 'aw-bible-passage-help').textContent,
+    jump(hash) { location.hash = hash; events.hashchange(); },
+    traverse(url) { location.href = url; events.popstate(); },
+    type(value) { input.value = value; input.listeners.input(); },
+    submit() { return find(node => node.tagName === 'form').listeners.submit({ preventDefault() {} }); },
+  };
+}
+
+test('selection gives focus to the full passage label and survives an anchored reload', async () => {
+  const reader = openChapter();
+  reader.type('16–18');
+  await reader.submit();
+  const selected = reader.selection();
+  assert.equal(reader.focus(), selected);
+  assert.equal(reader.marker('16').preceding, selected);
+  assert.equal(selected.attrs['aria-labelledby'], selected.children[0].id);
+  assert.equal(selected.children[0].textContent, 'Selected passage John 3:16–18');
+  assert.equal(selected.children[1].textContent, 'Study John 3:16–18');
+  assert.equal(selected.children[1].attrs['aria-label'], undefined);
+  assert.match(selected.children[1].href, /passage_john_c3_v16_18/);
+  assert.equal(reader.location.hash, '#verse_16_18');
+  assert.equal(reader.location.searchParams.get('aw-passage'), '16_18');
+  assert.match(reader.help(), /John 3:16/);
+  assert.match(reader.input.attrs['aria-describedby'], /aw-bible-passage-help/);
+
+  for (const target of ['#fn__3', '#aw-bible-section-1']) {
+    reader.jump(target);
+    assert.equal(reader.selection(), selected);
+    const reopened = openChapter({ url: reader.location.href });
+    assert.equal(reopened.location.hash, target);
+    assert.equal(reopened.input.value, 'John 3:16–18');
+    assert.equal(reopened.selection().children[1].textContent, 'Study John 3:16–18');
+    assert.equal(reopened.focus(), undefined);
+  }
+});
+
+test('query-only Back and Forward restore or clear the current passage', async () => {
+  const selectedUrl = 'http://localhost/doku.php?id=bible:john:3&aw-passage=16_18';
+  const reader = openChapter({ url: selectedUrl });
+  assert.equal(reader.input.value, 'John 3:16–18');
+  reader.type('John 3');
+  await reader.submit();
+  const chapterUrl = reader.location.href;
+  assert.equal(reader.selection(), undefined);
+  assert.equal(reader.location.hash, '');
+  reader.traverse(selectedUrl);
+  assert.equal(reader.input.value, 'John 3:16–18');
+  assert.ok(reader.selection());
+  reader.traverse(chapterUrl);
+  assert.equal(reader.selection(), undefined);
+});
+
+test('an invalid destination verse keeps the reader in place and offers the chapter’s available numbers', async () => {
+  const reader = openChapter({ remote: async url => {
+    assert.match(url, /bible%3Ajude%3A1$/);
+    return { ok: true, text: async () => '["1", "2–3", "5"]' };
+  } });
+  reader.type('Jude 4');
+  await reader.submit();
+  assert.equal(reader.location.searchParams.get('id'), 'bible:john:3');
+  assert.equal(reader.input.value, 'Jude 4');
+  assert.equal(reader.input.attrs['aria-invalid'], 'true');
+  assert.equal(reader.focus(), reader.input);
+  assert.match(reader.status(), /Jude 1, choose from verses 1–3, 5/);
+
+  reader.type('Jude 3–5');
+  await reader.submit();
+  assert.equal(reader.location.searchParams.get('id'), 'bible:jude:1');
+  assert.equal(reader.location.hash, '#verse_3_5');
+});
+
+test('typing again or following a section link cancels pending navigation', async () => {
+  let finish;
+  let signal;
+  const reader = openChapter({ remote: (_, options) => {
+    signal = options.signal;
+    return new Promise(resolve => { finish = resolve; });
+  } });
+  reader.type('Jude 5');
+  const checking = reader.submit();
+  reader.type('16');
+  assert.equal(signal.aborted, true);
+  finish({ ok: true, text: async () => '["5"]' });
+  await checking;
+  assert.equal(reader.location.searchParams.get('id'), 'bible:john:3');
+  assert.equal(reader.status(), '');
+  assert.equal(reader.input.value, '16');
+
+  reader.type('Jude 5');
+  const nextCheck = reader.submit();
+  reader.jump('#aw-bible-text');
+  assert.equal(signal.aborted, true);
+  finish({ ok: true, text: async () => '["5"]' });
+  await nextCheck;
+  assert.equal(reader.location.hash, '#aw-bible-text');
+  assert.equal(reader.status(), '');
+});
