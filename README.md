@@ -78,6 +78,7 @@ When updating DokuWiki, refresh the lockfile, vendored tar, and `dependencies.sh
   adapts to the local profiles to continue with the active wiki, open another, resume setup, create, or import. Opening a wiki
   prompts for sign-in only if its access policy requires it. Hosted DokuWiki sites are not supported.
 - Guided setup helps you create a wiki account and choose who can read or edit. It uses the wiki name you already chose when one is available and offers to start your first note after setup. After setup, ArchiveWiki removes `install.php` on the next launch and applies offline-friendly defaults (no DokuWiki update check, plain `doku.php?id=` URLs). **Wiki pages and media live in each profile's `wiki/data/` folder.**
+  If a field needs correction, setup moves focus there and shows the explanation next to it.
 - **File → Manage Wikis** lets you create, import, switch, and rename wikis, or delete an inactive custom wiki. Deletion permanently removes that wiki's pages and settings, but keeps its existing backup archives in Documents. The built-in Default Wiki is protected, and you must switch away from a wiki before deleting it. Renaming also updates its backup folder. Only one wiki is open at a time; switching reopens the app, and each wiki has separate DokuWiki login sessions and recent pages.
 - The original wiki remains at `~/Library/Application Support/ArchiveWiki/wiki/`; additional profile data is stored under `~/Library/Application Support/ArchiveWiki/wikis/`. App-wide preferences and the PHP runtime are shared.
 - A bundled DokuWiki upgrade refreshes core files while retaining existing `data/` files. ArchiveWiki's branding and starter
@@ -91,6 +92,7 @@ When updating DokuWiki, refresh the lockfile, vendored tar, and `dependencies.sh
   of wiki sections. The recent-pages area offers first-use shortcuts; its list is stored on this Mac, kept separate for
   each wiki, and can be cleared there. A page title opens an existing page without editing it.
 - An always-visible in-app toolbar provides **Back**, **Forward**, **Refresh**, and **Wiki Menu** to return to the startup menu.
+  On a wiki page, press Tab from the start of the page to reveal **Skip to content**, then press Enter to go directly to the page.
   Menus: Edit (copy/paste), View (Startup Menu, Home, Back/Forward, Reload), File (Manage Wikis, Print,
   **Back Up & Restore**, Show Wiki Folder).
 - Logs: `php-server.log` in the Application Support folder.
@@ -138,7 +140,7 @@ See [third-party notices](THIRD_PARTY_NOTICES.md) for sources and licenses. The 
 
 ## Backups
 - For everyday use, open **File → Back Up & Restore**:
-  - **Back Up Now** saves a copy of the active wiki's pages, media, and settings as a zip in `~/Documents/ArchiveWiki Backups/`. Additional wikis use a named subfolder there; the existing default wiki keeps using the original folder.
+  - **Back Up Now** saves a copy of the active wiki's pages, media, and settings as a zip in `~/Documents/ArchiveWiki Backups/`. The confirmation names the saved file and lets you choose **Show in Finder** or **Done**. Additional wikis use a named subfolder there.
   - **Back Up Automatically (Daily)** is on by default for each wiki. It runs while the app is open and keeps the newest 10 automatic backups per wiki.
   - **Restore from Backup…** lets you choose a backup zip. It checks the file, rejects unsafe paths and
   symbolic links, names the destination wiki in the confirmation, saves it as a `pre-restore` backup, stages the archive, then replaces `data/`
@@ -155,8 +157,7 @@ File → **Require Touch ID or Password** turns it on (it tests the prompt first
 - **Lock Now** (⇧⌘L) hides the main window, closes wiki pop-ups, and prompts you to unlock;
 - **Lock After Inactivity** (5 / 15 / 30 minutes, default 15, or Never) locks after that long without keyboard or mouse input
   anywhere on the Mac, and also after the Mac has been asleep. "Never" means the lock applies only at launch and Lock Now.
-- Cancelling the prompt offers *Try Again* or *Quit*. If the Mac can't authenticate at all (no login password set), you're told and can
-  choose *Open Anyway*.
+- Cancelling the prompt offers **Try Again** or **Quit**. If macOS authentication is unavailable, **Quit** is the default and you can explicitly choose **Open Anyway** to open the wiki.
 
 What it does **not** do: it doesn't encrypt anything. The wiki's files stay readable to anyone who can read your user account's files
 (turn on FileVault for that), and backups are plain zips. It keeps people out of the *window*, e.g. when you step away.
@@ -166,7 +167,7 @@ The prompt comes from a small helper (`helper/auth.swift`) built into the app by
 **File → Back Up & Restore → Snapshots & Verification (Advanced) → Create Archive Snapshot…** saves `~/Documents/ArchiveWiki Snapshots/ArchiveWiki-snapshot-<time>.zip` for the default wiki, or a named subfolder for another wiki: its `data/` and `conf/`
 (pages, older revisions, media, settings; no caches), plus `MANIFEST.sha256` (a SHA-256 for every file) and `SNAPSHOT.txt`
 (when, app/DokuWiki/PHP versions, file count). The zip's own checksum is saved beside it as `<name>.zip.sha256`.
-**Verify Snapshot…** in the same submenu safely stages a snapshot and recomputes every hash, reporting changed, missing or unexpected files.
+**Verify Snapshot…** in the same submenu safely stages a snapshot and recomputes every hash, reporting changed, missing or unexpected files. If the adjacent `.sha256` file is missing, the result explains that the check only covered the files inside the zip. An unreadable or malformed checksum file is reported as an error.
 You can also verify with no ArchiveWiki at all: unzip, then run `shasum -a 256 -c MANIFEST.sha256` inside the folder.
 A snapshot is also a valid backup: *Restore from Backup…* accepts it.
 
@@ -225,7 +226,7 @@ with their Deuterocanonical additions, alongside the standard WEB editions. [Wor
   structured fields and filters, follow **Set up the study fields**.
 
 ## Search
-**View → Search Archive** (⌘K) jumps to the wiki's search box (or to the search page if the current page has none). Search stays inside the app:
+**View → Search Archive** (⌘K) jumps to the wiki's search box (or to the search page if the current page has none). If matching page titles appear while you type, press Down Arrow to move to the first match. Press Enter from the search box to search page text. Search stays inside the app:
 ArchiveWiki deliberately does *not* add your pages to macOS Spotlight, because Spotlight would show page titles and text outside the app
 window, even while the app lock is on.
 
@@ -237,6 +238,7 @@ window, even while the app lock is on.
   app already uses that combination, it's silently skipped. While the app is locked, the shortcut does nothing.
 - While editing, **Draft saved** confirms ArchiveWiki has saved your current page text as an unpublished draft. ArchiveWiki checks the draft when you close the window or navigate from the editor with actions such as **New Note**, **Home**, or **Wiki Menu**. When a draft is available, open it from **Resume a draft** on Home and select **Recover draft**. **Save** publishes the page and clears its draft. **Cancel** discards it.
 - **Simple writing view** brings common formatting controls together and hides the full editing toolbar. You can switch views at any time. Both views edit the same page text, including its DokuWiki formatting marks.
+- **Preview** moves keyboard focus to the rendered preview. Choose **Return to editing** to place focus back in the writing area.
 
 ## Theme and dark mode
 - **IBM PC DOS text mode:** The startup menu and wiki use green-on-dark text, thin rules, and a two-pane index. The wiki
@@ -262,7 +264,7 @@ Run `python3 scripts/generate-branding.py` to regenerate the stock icon and the 
 
 ## Updates
 - On launch (at most once per 24 h) ArchiveWiki checks DokuWiki's `stable` VERSION and the newest PHP patch release over HTTPS. Offline or failing checks are silent.
-- If a newer release exists you get a dialog: **Update / Later / Skip This Version**. Nothing happens without your click.
+- When a newer release is available, choose **Update**, **Later** (the keyboard default), or **Skip This Version**.
 - On Update, ArchiveWiki verifies the download, stops PHP, and saves a `pre-update-<version>-<time>.zip` with the wiki's data and
   configuration. It stages the new release in a separate copy that retains existing `data/` files and removes obsolete program files.
   The app reports success after DokuWiki responds over HTTP. If the restart check fails, ArchiveWiki restores the previous wiki.
@@ -274,7 +276,7 @@ Run `python3 scripts/generate-branding.py` to regenerate the stock icon and the 
   Moving to a new PHP *line* (e.g. 8.3 → 8.4) is deliberately manual: publish that PHP line with the **Build PHP** workflow,
   update the pinned version and SHA-256 in `dependencies.lock`, then rebuild the app.
 - Only one update is applied at a time: if both are available, DokuWiki goes first and PHP is offered on the next check.
-- **ArchiveWiki → Check for Updates…** runs a check on demand; **Check for Updates Automatically** turns the launch check off/on.
+- **ArchiveWiki → Check for DokuWiki and PHP Updates…** runs a check on demand. **Automatically Check for DokuWiki and PHP Updates** controls the launch check.
 - Updates live in Application Support, so they persist; a rebuilt app with an older bundled DokuWiki or PHP will not downgrade them.
 - Installed plugins/templates are kept, but after a big release check them in Admin → Extension Manager for compatibility.
 - DokuWiki and PHP update archives are checked against the SHA-256 digest published in their GitHub release metadata before extraction,

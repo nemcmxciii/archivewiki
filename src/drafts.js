@@ -10,9 +10,19 @@
     });
   };
 
+  function prepareDraftRecovery() {
+    var form = document.getElementById("dw__editform");
+    if (!form || !form.querySelector('button[name="do[recover]"]')) return;
+    // Let readers encounter the recovery heading and comparison before the form actions.
+    for (var button of form.querySelectorAll('button[name="do[recover]"], button[name="do[draftdel]"], button[name="do[show]"]')) {
+      button.removeAttribute("tabindex");
+    }
+  }
+
   function initialize() {
     var editor = document.querySelector("#dw__editform #wiki__text:not([readonly])");
     if (!editor) {
+      prepareDraftRecovery();
       var id = (window.JSINFO && window.JSINFO.id) || new URLSearchParams(location.search).get("id") || "start";
       var action = new URLSearchParams(location.search).get("do");
       if (id === "start" && (!action || action === "show")) showDrafts();
@@ -22,13 +32,23 @@
     var form = editor.form;
     var status = document.createElement("p");
     status.className = "aw-draft-status";
-    status.setAttribute("role", "status");
-    status.setAttribute("aria-atomic", "true");
+    var announcement = document.createElement("p");
+    announcement.className = "a11y";
+    announcement.setAttribute("role", "status");
+    announcement.setAttribute("aria-atomic", "true");
     var oldStatus = document.getElementById("draft__status");
     if (oldStatus) {
+      if (oldStatus.textContent.trim()) status.textContent = "Draft saved";
       oldStatus.hidden = true;
+      oldStatus.insertAdjacentElement("afterend", announcement);
       oldStatus.insertAdjacentElement("afterend", status);
-    } else form.prepend(status);
+    } else form.prepend(status, announcement);
+
+    function reportOutcome(message) {
+      status.textContent = message;
+      // Avoid announcing routine autosaves between keystrokes.
+      if (announcement.textContent !== message) announcement.textContent = message;
+    }
 
     var savedText = editor.value;
     var timer;
@@ -75,11 +95,11 @@
         .then(function (result) {
           if (result.saved !== true) throw new Error("Draft could not be saved");
           savedText = text;
-          status.textContent = "Draft saved";
+          if (editor.value === savedText) reportOutcome("Draft saved");
           return true;
         })
         .catch(function () {
-          status.textContent = "Draft could not be saved. Keep this page open and choose Save to save the page, or copy your text first.";
+          reportOutcome("Draft could not be saved. Keep this page open and choose Save to save the page, or copy your text first.");
           return false;
         })
         .finally(function () {
@@ -91,7 +111,13 @@
 
     function schedule() {
       clearTimeout(timer);
-      if (!leaving && editor.value !== savedText) timer = setTimeout(saveUntilCurrent, 300);
+      if (leaving) return;
+      if (editor.value !== savedText) {
+        if (status.textContent === "Draft saved") status.textContent = "Saving draft…";
+        timer = setTimeout(saveUntilCurrent, 300);
+      } else if (!saving && status.textContent === "Saving draft…") {
+        status.textContent = "Draft saved";
+      }
     }
 
     async function saveBeforeLeaving() {

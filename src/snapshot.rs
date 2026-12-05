@@ -20,16 +20,37 @@ pub fn sha256_file(p: &Path) -> Result<String> {
     Ok(format!("{:x}", h.finalize()))
 }
 
-pub fn verify_sha256(p: &Path, expected: &str) -> Result<()> {
+fn normalized_sha256(expected: &str) -> Result<String> {
     let expected = expected.trim().to_ascii_lowercase();
     if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
         anyhow::bail!("expected SHA-256 must contain exactly 64 hexadecimal characters");
     }
+    Ok(expected)
+}
+
+pub fn verify_sha256(p: &Path, expected: &str) -> Result<()> {
+    let expected = normalized_sha256(expected)?;
     let got = sha256_file(p)?;
     if got != expected {
         anyhow::bail!("SHA-256 mismatch: expected {expected}, got {got}");
     }
     Ok(())
+}
+
+/// Compare an archive to its adjacent .sha256 file, when that file exists.
+pub fn verify_archive_checksum(archive: &Path) -> Result<Option<bool>> {
+    let mut sidecar = archive.as_os_str().to_owned();
+    sidecar.push(".sha256");
+    let text = match fs::read_to_string(sidecar) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(error).context("The .sha256 file beside the zip could not be read")
+        }
+    };
+    let expected = normalized_sha256(text.split_whitespace().next().unwrap_or_default())
+        .context("The .sha256 file beside the zip does not contain a valid checksum")?;
+    Ok(Some(sha256_file(archive)? == expected))
 }
 
 fn walk(root: &Path, rel: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
@@ -240,5 +261,26 @@ mod tests {
         let p = d.join("artifact.bin");
         fs::write(&p, b"artifact").unwrap();
         assert!(verify_sha256(&p, &"0".repeat(64)).is_err());
+    }
+
+    #[test]
+    fn archive_checksum_distinguishes_missing_invalid_and_mismatched_files() {
+        let d = temp("archive-checksum");
+        let archive = d.join("my archive.zip");
+        let sidecar = d.join("my archive.zip.sha256");
+        fs::write(&archive, b"archive").unwrap();
+        assert_eq!(verify_archive_checksum(&archive).unwrap(), None);
+
+        for invalid in ["", "not a checksum"] {
+            fs::write(&sidecar, invalid).unwrap();
+            assert!(verify_archive_checksum(&archive).is_err());
+        }
+
+        let checksum = sha256_file(&archive).unwrap().to_uppercase();
+        fs::write(&sidecar, format!("{checksum}  my archive.zip\n")).unwrap();
+        assert_eq!(verify_archive_checksum(&archive).unwrap(), Some(true));
+        fs::write(&archive, b"damaged archive").unwrap();
+        assert_eq!(verify_archive_checksum(&archive).unwrap(), Some(false));
+        fs::remove_dir_all(d).unwrap();
     }
 }

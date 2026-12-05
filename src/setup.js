@@ -122,8 +122,8 @@
     if (document.documentElement.lang === "en") label.textContent = accountLabels[index];
     credentials.append(label, input);
   });
-  account.append(credentials, details("Account options", acl.closest("label"),
-    paragraph("Turning off wiki accounts lets anyone using ArchiveWiki on this Mac read or change pages.")));
+  account.append(details("Account options", acl.closest("label"),
+    paragraph("Turning off wiki accounts lets anyone using ArchiveWiki on this Mac read or change pages.")), credentials);
 
   var privacyLabel = form.querySelector('label[for="policy"]');
   if (document.documentElement.lang === "en") {
@@ -163,10 +163,50 @@
   if (languages && oldHelp) {
     languages.setAttribute("aria-label", languages.form.textContent.split(":")[0].trim());
     languages.removeAttribute("onchange");
-    setup.appendChild(details("Installer language and help", languages.form, oldHelp.parentElement));
+    oldHelp.removeAttribute("style");
+    oldHelp.textContent = "DokuWiki security guidance";
+    oldHelp.lang = "en";
+    setup.appendChild(details("Installer language and help",
+      paragraph("Changing the language reloads setup. Choose a language before filling in the form."),
+      languages.form, oldHelp.parentElement));
   }
   document.title = "Set up ArchiveWiki";
   document.body.replaceChildren(setup);
+
+  var password = accountFields[3];
+  var confirmation = accountFields[4];
+  var invalidField = null;
+  var fieldError = null;
+  var previousDescription = null;
+
+  function updatePasswordMatch() {
+    var mismatch = confirmation.value && password.value !== confirmation.value;
+    confirmation.setCustomValidity(mismatch ? "Enter the same password in both fields." : "");
+  }
+
+  function clearFieldError() {
+    if (!invalidField) return;
+    invalidField.removeAttribute("aria-invalid");
+    if (previousDescription) invalidField.setAttribute("aria-describedby", previousDescription);
+    else invalidField.removeAttribute("aria-describedby");
+    fieldError.remove();
+    invalidField = null;
+    fieldError = null;
+  }
+
+  function showFieldError(input) {
+    clearFieldError();
+    invalidField = input;
+    previousDescription = input.getAttribute("aria-describedby");
+    fieldError = paragraph(input.validationMessage);
+    fieldError.id = "archivewiki-setup-field-error";
+    fieldError.className = "archivewiki-setup-field-error";
+    if (document.activeElement === input) fieldError.setAttribute("role", "alert");
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-describedby", [previousDescription, fieldError.id].filter(Boolean).join(" "));
+    (input === title ? title.closest("label") : input).after(fieldError);
+    input.focus();
+  }
 
   function updateAcl() {
     credentials.hidden = !acl.checked;
@@ -176,6 +216,7 @@
     privacyHelp.textContent = acl.checked
       ? "These choices apply to people using ArchiveWiki on this Mac."
       : "With wiki accounts turned off, anyone using ArchiveWiki on this Mac can read or change pages.";
+    if (invalidField?.disabled) clearFieldError();
   }
   function showAccount(show, focus) {
     account.hidden = !show;
@@ -190,17 +231,22 @@
   }
   acl.addEventListener("change", updateAcl);
   back.addEventListener("click", function () { showAccount(true, true); });
+  form.addEventListener("input", function () {
+    if (!invalidField) return;
+    updatePasswordMatch();
+    if (invalidField.validity.valid) clearFieldError();
+    else if (fieldError.textContent !== invalidField.validationMessage) fieldError.textContent = invalidField.validationMessage;
+  });
   form.addEventListener("submit", function (event) {
-    var password = accountFields[3];
-    var confirmation = accountFields[4];
-    confirmation.setCustomValidity(password.value !== confirmation.value ? "Enter the same password in both fields." : "");
+    updatePasswordMatch();
     var invalid = [title, ...accountFields].find(function (input) { return input.willValidate && !input.validity.valid; });
     if (invalid) {
       event.preventDefault();
       showAccount(true, false);
-      invalid.reportValidity();
+      showFieldError(invalid);
     } else if (privacy.hidden) {
       event.preventDefault();
+      clearFieldError();
       showAccount(false, true);
     } else {
       writeState(!acl.checked || policy.value === "0" ? "open" : "sign-in");
