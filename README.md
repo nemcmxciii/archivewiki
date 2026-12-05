@@ -87,7 +87,7 @@ When updating DokuWiki, refresh the lockfile, vendored tar, and `dependencies.sh
   `data/ conf/ bin/ inc/ vendor/`, dotfiles, and non-loopback Host headers. While ArchiveWiki is running, its
   one-time DokuWiki password-reset links can also be opened in an external browser; only the reset endpoint and
   narrowly scoped reset-page assets are allowed without the app's per-launch session.
-- Same-origin pop-up windows (including DokuWiki's media manager) open inside ArchiveWiki; external links open in your default browser. Downloads go to `~/Downloads`.
+- Same-origin pop-up windows (including DokuWiki's media manager) open inside ArchiveWiki. External links open in your default browser. Downloads go to `~/Downloads`. **File activity** shows download progress and results. Choose **Show in Finder** to locate a saved file or **Dismiss** to clear its result.
 - Home starts with quick-note, create/open-by-title, and archive-search actions, followed by recent pages and a directory
   of wiki sections. The recent-pages area offers first-use shortcuts; its list is stored on this Mac, kept separate for
   each wiki, and can be cleared there. A page title opens an existing page without editing it.
@@ -140,9 +140,9 @@ See [third-party notices](THIRD_PARTY_NOTICES.md) for sources and licenses. The 
 
 ## Backups
 - For everyday use, open **File → Back Up & Restore**:
-  - **Back Up Now** saves a copy of the active wiki's pages, media, and settings as a zip in `~/Documents/ArchiveWiki Backups/`. The confirmation names the saved file and lets you choose **Show in Finder** or **Done**. Additional wikis use a named subfolder there.
+  - **Back Up Now** saves a copy of the active wiki's pages, media, and settings as a zip in `~/Documents/ArchiveWiki Backups/`. Follow its progress in **File activity**. When it finishes, choose **Show in Finder** to locate the zip or **Dismiss** to clear the result. Additional wikis use a named subfolder there.
   - **Back Up Automatically (Daily)** is on by default for each wiki. It runs while the app is open and keeps the newest 10 automatic backups per wiki.
-  - **Restore from Backup…** lets you choose a backup zip. It checks the file, rejects unsafe paths and
+  - **Restore from Backup…** lets you choose a backup zip. **File activity** shows the current step and outcome. Restore checks the file, rejects unsafe paths and
   symbolic links, names the destination wiki in the confirmation, saves it as a `pre-restore` backup, stages the archive, then replaces `data/`
   and `conf/` together before restarting the server. If staging or replacement fails, the previous folders are put back.
   (The data and configuration that were replaced are kept with that wiki's profile until the next restore.)
@@ -226,12 +226,12 @@ with their Deuterocanonical additions, alongside the standard WEB editions. [Wor
   structured fields and filters, follow **Set up the study fields**.
 
 ## Search
-**View → Search Archive** (⌘K) jumps to the wiki's search box (or to the search page if the current page has none). If matching page titles appear while you type, press Down Arrow to move to the first match. Press Enter from the search box to search page text. Search stays inside the app:
+**View → Search Archive** (⌘K) jumps to the wiki's search box (or to the search page if the current page has none). Matching page titles appear below the field at narrow and wide window sizes. Use Tab or Down Arrow to move to a match, or Escape to close the list and keep your query. Choose **Search page text** or press Enter from the field to search inside pages.
 ArchiveWiki deliberately does *not* add your pages to macOS Spotlight, because Spotlight would show page titles and text outside the app
 window, even while the app lock is on.
 
 ## Quick capture
-- **File → New Note** (⇧⌘N) opens DokuWiki's editor on a new, timestamped page in the Journal (`journal:note_<date>_<time>`); rename or move it later.
+- **File → New Note** (⇧⌘N) opens a new Quick Note in the Journal. Start writing in the note body and add a title if you want one. **Bold**, **Heading**, and **Bulleted list** show formatting while you write. Open **Writing prompts** if you want help getting started. Choose **Use wiki editor** for the full editing tools.
 - **File → Today's Journal Entry** (⇧⌘J) opens today's page in the Journal (`journal:<date>`) in the editor, from the journal template.
 - The Journal page includes short prompts organized by category. Choose **Use this prompt** to open today's entry and add the prompt below any existing text. You can also save your own prompts under a category. Custom prompts are stored locally in this Mac's browser storage and kept separate for each wiki.
 - **Global shortcut ⌃⌥⌘N** does the same as New Note even while another app is in front (toggle in the File menu). If macOS or another
@@ -295,6 +295,7 @@ cargo clippy --locked --all-targets -- -D warnings
 bash scripts/test-router.sh
 bash scripts/test-drafts.sh
 node --test scripts/test-editor-drafts.cjs
+node --test scripts/test-quick-note.cjs scripts/test-search-ui.cjs
 node --test scripts/test-bible-references.cjs
 node --test scripts/test-bible-study.cjs
 node --test scripts/test-bible-note-links.cjs
@@ -310,8 +311,10 @@ bash scripts/bundle.sh
 `scripts/test-router.sh` exercises session protection and the password-reset exception. `scripts/test-drafts.sh` checks that drafts
 survive a server relaunch and can be recovered, saved, or discarded. `scripts/test-editor-drafts.cjs` checks the editor's draft
 behavior. `scripts/test-bible-references.cjs` covers passage lookup. The catalog and layout checks verify the bundled books,
-chapters, and reading metadata. The Bible study tests cover drafts, links, and chapter formatting. The build workflow runs these checks
+chapters, and reading metadata. The Quick Note and search tests cover formatting, keyboard navigation, and delayed search responses. The Bible study tests cover drafts, links, and chapter formatting. The build workflow runs these checks
 before packaging. Rebuild and install the app to apply changes to the embedded router, reader, or starter pages.
+
+For a release check, use a disposable wiki. Save and recover a formatted Quick Note after quitting, find a page at 200% zoom, and follow a backup from its first message to the file in Finder. Check these tasks using the keyboard, VoiceOver, and Voice Control. Test that errors explain what to do next.
 
 To regenerate reading metadata offline, run `python3 scripts/generate-bible-layout.py /path/to/WEB.zip`. The generator verifies
 the checksum of the USFX file inside the archive against the bundled edition. The publisher’s current download may be a newer edition. The layout
