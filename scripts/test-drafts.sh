@@ -46,18 +46,37 @@ curl --silent --show-error --fail --cookie-jar "$COOKIE" "$BASE/doku.php?aw=test
 test "$(request "$ENDPOINT")" = '[]'
 request "$BASE/doku.php?do=edit&id=journal:quick_note" > "$TEMP_DIR/editor"
 grep -q 'id="edbtn__save"' "$TEMP_DIR/editor"
-test "$(request "$ENDPOINT" --data 'id=journal:quick_note&prefix=.&suffix=&date=0' --data-urlencode 'wikitext=A thought written just before leaving.')" = '{"saved":true}'
+test "$(request "$ENDPOINT" --data 'id=journal:quick_note&prefix=.&suffix=&date=0' \
+  --data-urlencode 'wikitext='$'====== Family recipe ======\n\n**A thought** written just before leaving.')" = '{"saved":true}'
 request "$ENDPOINT" --data 'id=journal:quick_note&release=1' >/dev/null
 stop
 start test-drafts-relaunch
 rm "$COOKIE"
 curl --silent --show-error --fail --cookie-jar "$COOKIE" "$BASE/doku.php?aw=test-drafts-relaunch" >/dev/null
 test "$(request "$ENDPOINT")" = '["journal:quick_note"]'
+request "$ENDPOINT?details=1" | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+assert data["sectok"] == ""
+[draft] = data["drafts"]
+assert draft["id"] == "journal:quick_note"
+assert draft["title"] == "Family recipe"
+assert draft["excerpt"] == "A thought written just before leaving."
+assert draft["editedAt"] > 0
+'
 request "$BASE/doku.php?do=draft&id=journal:quick_note" > "$TEMP_DIR/recovered"
-grep -q 'A thought written just before leaving.' "$TEMP_DIR/recovered"
-request "$BASE/doku.php" --data 'id=journal:quick_note&do%5Brecover%5D=Recover&date=0' --data-urlencode 'wikitext=A thought written just before leaving.' > "$TEMP_DIR/editor"
+grep -q 'Family recipe' "$TEMP_DIR/recovered"
+request "$BASE/doku.php" --data 'id=journal:quick_note&aw_continue_draft=1' > "$TEMP_DIR/editor"
 grep -q 'id="edbtn__save"' "$TEMP_DIR/editor"
+grep -q 'Family recipe' "$TEMP_DIR/editor"
+grep -q '\*\*A thought\*\* written just before leaving.' "$TEMP_DIR/editor"
 test ! -e "$WIKI/data/pages/journal/quick_note.txt"
+grep -Eq 'name="date"[^>]*value="1"|value="1"[^>]*name="date"' "$TEMP_DIR/editor"
+test "$(request "$ENDPOINT" --data 'id=journal:quick_note&prefix=.&suffix=&date=1' \
+  --data-urlencode 'wikitext=One more thought before finishing.')" = '{"saved":true}'
+request "$BASE/doku.php" --data 'id=journal:quick_note&aw_continue_draft=1' > "$TEMP_DIR/editor"
+grep -q 'id="edbtn__save"' "$TEMP_DIR/editor"
+grep -q 'One more thought before finishing.' "$TEMP_DIR/editor"
 request "$BASE/doku.php" --data 'id=journal:quick_note&do%5Bcancel%5D=Cancel' >/dev/null
 test "$(request "$ENDPOINT")" = '[]'
 
@@ -66,6 +85,49 @@ request "$ENDPOINT" --data 'id=journal:quick_note&prefix=.&suffix=&date=0' --dat
 request "$BASE/doku.php" --data 'id=journal:quick_note&do%5Bsave%5D=Save&prefix=.&suffix=&date=0' --data-urlencode 'wikitext=Finish this note.' >/dev/null
 grep -q 'Finish this note.' "$WIKI/data/pages/journal/quick_note.txt"
 test "$(request "$ENDPOINT")" = '[]'
+
+# A draft started from an older revision opens the native comparison first.
+test "$(request "$ENDPOINT" --data 'id=journal:quick_note&prefix=.&suffix=&date=1' \
+  --data-urlencode 'wikitext=A version started before the current saved page.')" = '{"saved":true}'
+request "$BASE/doku.php" --data 'id=journal:quick_note&aw_continue_draft=1' > "$TEMP_DIR/compare"
+grep -q 'The saved page changed after this draft started.' "$TEMP_DIR/compare"
+grep -q 'name="do\[recover\]"' "$TEMP_DIR/compare"
+grep -q 'A version started before the current saved page.' "$TEMP_DIR/compare"
+grep -q 'Finish this note.' "$WIKI/data/pages/journal/quick_note.txt"
+stop
+
+printf '<?php\n$conf["useacl"] = 1;\n$conf["authtype"] = "authplain";\n' > "$WIKI/conf/local.php"
+printf '* @ALL 0\n* @user 8\n' > "$WIKI/conf/acl.auth.php"
+password_hash="$("$PHP" -n -r 'echo password_hash("draft-fixture", PASSWORD_BCRYPT);')"
+printf 'alice:%s:Alice Test:alice@example.invalid:user\nbob:%s:Bob Test:bob@example.invalid:user\n' \
+  "$password_hash" "$password_hash" > "$WIKI/conf/users.auth.php"
+start test-drafts-auth
+COOKIE="$TEMP_DIR/alice-cookies"
+request "$BASE/doku.php?aw=test-drafts-auth" >/dev/null
+request "$BASE/doku.php" --data 'do=login&u=alice&p=draft-fixture' >/dev/null
+alice_token="$(request "$ENDPOINT?details=1" | python3 -c 'import json, sys; print(json.load(sys.stdin)["sectok"])')"
+test -n "$alice_token"
+test "$(request "$ENDPOINT" --data "id=journal:my_recipe&prefix=.&suffix=&date=0&sectok=$alice_token" \
+  --data-urlencode 'wikitext=Only Alice can resume this draft.')" = '{"saved":true}'
+test "$(curl --silent --output /dev/null --write-out '%{http_code}' --cookie "$COOKIE" \
+  "$BASE/doku.php" --data 'id=journal:my_recipe&aw_continue_draft=1')" = 403
+request "$BASE/doku.php" --data "id=journal:my_recipe&aw_continue_draft=1&sectok=$alice_token" > "$TEMP_DIR/alice"
+grep -q 'Only Alice can resume this draft.' "$TEMP_DIR/alice"
+request "$ENDPOINT" --data "id=journal:my_recipe&release=1&sectok=$alice_token" >/dev/null
+
+COOKIE="$TEMP_DIR/bob-cookies"
+request "$BASE/doku.php?aw=test-drafts-auth" >/dev/null
+request "$BASE/doku.php" --data 'do=login&u=bob&p=draft-fixture' >/dev/null
+bob_token="$(request "$ENDPOINT?details=1" | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+assert data["drafts"] == []
+print(data["sectok"])
+')"
+test -n "$bob_token"
+request "$BASE/doku.php" --data "id=journal:my_recipe&aw_continue_draft=1&sectok=$bob_token" > "$TEMP_DIR/bob"
+grep -q 'This draft is no longer available.' "$TEMP_DIR/bob"
+! grep -q 'Only Alice can resume this draft.' "$TEMP_DIR/bob"
 stop
 
 echo "Draft persistence, recovery, and cleanup checks passed."

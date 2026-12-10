@@ -58,6 +58,8 @@ jobs:
         run: bash scripts/test-router.sh
       - name: Test draft recovery
         run: bash scripts/test-drafts.sh
+      - name: Test filing Quick Notes
+        run: bash scripts/test-note-filing.sh
       - name: 2 - Compile (Rust)
         run: cargo build --release --locked --verbose
       - name: 3 - Bundle app and dmg
