@@ -880,6 +880,7 @@ const APP_UI_SCRIPT: &str = concat!(r##"
   }
 
   __ARCHIVEWIKI_SEARCH_UI__
+  __ARCHIVEWIKI_NOTE_FILING_UI__
 
   function initializeAppUi() {
     if (document.body.classList.contains("aw-dos-startup")) return;
@@ -901,6 +902,8 @@ const APP_UI_SCRIPT: &str = concat!(r##"
       applyPendingJournalPrompt();
     }
     initializeRecentPages();
+    var currentId = currentPageId();
+    if (currentId) installNoteFiling(currentId);
   }
 
   if (document.readyState === "loading") {
@@ -6368,6 +6371,7 @@ fn app_ui_script(l: &Layout) -> String {
     );
     let ui = APP_UI_SCRIPT
         .replace("__ARCHIVEWIKI_SEARCH_UI__", include_str!("search-ui.js"))
+        .replace("__ARCHIVEWIKI_NOTE_FILING_UI__", include_str!("note-filing.js"))
         .replace("__ARCHIVEWIKI_SETUP_CSS__", &serde_json::Value::String(setup_css).to_string())
         .replace("archivewiki.recent-pages", &recent_pages_storage_key(&l.profile_id))
         .replace("archivewiki.journal-prompts", &journal_prompts_storage_key(&l.profile_id))

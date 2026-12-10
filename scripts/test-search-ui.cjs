@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "../src/search-ui.js"), "utf8");
 
-function fixture() {
+function fixture({ searchResults = [] } = {}) {
   const nodes = [];
   const listeners = new Map();
   const scheduled = new Map();
@@ -58,27 +58,15 @@ function fixture() {
     activeElement: input,
     getElementById: id => nodes.find(node => node.id === id),
     addEventListener() {},
-    createElement(tag) {
-      if (tag !== "template") return element(tag);
-      return {
-        set innerHTML(html) {
-          this.content = {
-            querySelectorAll: () => JSON.parse(html).map(({ href, title }) => ({
-              getAttribute: () => href,
-              textContent: title
-            }))
-          };
-        }
-      };
-    }
+    querySelectorAll: () => searchResults,
+    createElement: element
   };
 
   vm.runInNewContext(`${source}\nlabelArchiveSearch();`, {
     document,
-    URL,
+    window: { JSINFO: { ACT: searchResults.length ? "search" : "show" } },
     URLSearchParams,
     AbortController,
-    location: new URL("http://localhost:47631/doku.php?id=start"),
     setTimeout(callback) {
       scheduled.set(++timerId, callback);
       return timerId;
@@ -89,7 +77,7 @@ function fixture() {
       return new Promise(resolve => requests.push({
         url,
         options,
-        finish: links => resolve({ ok: true, text: async () => JSON.stringify(links) })
+        finish: matches => resolve({ ok: true, json: async () => matches })
       }));
     }
   });
@@ -114,8 +102,8 @@ function fixture() {
 
 const waitForRequest = () => new Promise(resolve => setImmediate(resolve));
 const matches = [
-  { href: "/doku.php?id=journal:start", title: "Journal" },
-  { href: "/doku.php?id=bible:start", title: "Bible study" }
+  { id: "journal:note_2026-12-05_130000_aabbccdd", title: "Family recipe" },
+  { id: "bible:start", title: "Bible study" }
 ];
 
 test("title suggestions link to wiki pages and leave page-text search available", async () => {
@@ -123,13 +111,15 @@ test("title suggestions link to wiki pages and leave page-text search available"
   assert.equal(app.button.textContent, "Search page text");
   app.type("C++ & Family");
   app.tick();
-  assert.equal(app.requests[0].url, "/lib/exe/ajax.php");
-  assert.equal(app.requests[0].options.body.get("q"), encodeURIComponent("C++ & Family"));
-  app.requests[0].finish([...matches, { href: "https://example.com", title: "External" }]);
+  const request = new URL(app.requests[0].url, "http://localhost");
+  assert.equal(request.pathname, "/_archivewiki/page-titles");
+  assert.equal(request.searchParams.get("q"), "C++ & Family");
+  app.requests[0].finish(matches);
   await waitForRequest();
   assert.equal(app.panel.hidden, false);
   const links = app.panel.querySelectorAll("a");
-  assert.deepEqual(links.map(link => link.textContent), ["Journal", "Bible study"]);
+  assert.deepEqual(links.map(link => link.textContent), ["Family recipe", "Bible study"]);
+  assert.equal(new URL(links[0].href, "http://localhost").searchParams.get("id"), matches[0].id);
   app.focusOut(null);
   assert.equal(app.panel.hidden, false);
   app.key(app.input, "ArrowDown");
@@ -173,5 +163,22 @@ test("input composition starts a title lookup after the text is committed", () =
   app.composing("compositionend");
   app.tick();
   assert.equal(app.requests.length, 1);
-  assert.equal(app.requests[0].options.body.get("q"), encodeURIComponent("日本"));
+  assert.equal(new URL(app.requests[0].url, "http://localhost").searchParams.get("q"), "日本");
+});
+
+test("full-text result labels use the visible page title without changing the destination", async () => {
+  const id = matches[0].id;
+  const href = "/doku.php?" + new URLSearchParams({ id, s: "family" });
+  const quick = { title: id, href, textContent: "note_2026-12-05_130000_aabbccdd" };
+  const full = { ...quick };
+  const sparse = { title: "project:start", href: "/doku.php?id=project:start", textContent: "start" };
+  const app = fixture({ searchResults: [quick, full, sparse] });
+  assert.equal(app.requests[0].url, "/_archivewiki/page-titles");
+  assert.deepEqual(app.requests[0].options.body.getAll("page[]"), [id, sparse.title]);
+  app.requests[0].finish([matches[0]]);
+  await waitForRequest();
+  assert.equal(quick.textContent, "Family recipe");
+  assert.equal(full.textContent, "Family recipe");
+  assert.equal(full.href, href);
+  assert.equal(sparse.textContent, "start");
 });

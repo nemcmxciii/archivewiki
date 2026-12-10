@@ -226,17 +226,19 @@ with their Deuterocanonical additions, alongside the standard WEB editions. [Wor
   structured fields and filters, follow **Set up the study fields**.
 
 ## Search
-**View → Search Archive** (⌘K) jumps to the wiki's search box (or to the search page if the current page has none). Matching page titles appear below the field at narrow and wide window sizes. Use Tab or Down Arrow to move to a match, or Escape to close the list and keep your query. Choose **Search page text** or press Enter from the field to search inside pages.
+**View → Search Archive** (⌘K) jumps to the wiki's search box (or to the search page if the current page has none). Matching page titles appear below the field at narrow and wide window sizes. Use Tab or Down Arrow to move to a match, or Escape to close the list and keep your query. Choose **Search page text** or press Enter from the field to search inside pages. Both lists show a page's title when it has one, including the titles you give Quick Notes.
 ArchiveWiki deliberately does *not* add your pages to macOS Spotlight, because Spotlight would show page titles and text outside the app
 window, even while the app lock is on.
 
 ## Quick capture
-- **File → New Note** (⇧⌘N) opens a new Quick Note in the Journal. Start writing in the note body and add a title if you want one. **Bold**, **Heading**, and **Bulleted list** show formatting while you write. Open **Writing prompts** if you want help getting started. Choose **Use wiki editor** for the full editing tools.
+- **File → New Note** (⇧⌘N) opens a new Quick Note in the Journal. Start writing in the note body and add a title if you want one. **Bold**, **Heading**, and **Bulleted list** show formatting while you write. Put the cursor in a paragraph or list item and choose **Link to a page** to find a page by title and insert a link. Open **Writing prompts** if you want help getting started.
+- Edit a saved Quick Note to continue in the visual editor. On other pages, **Open visual editor** is available when the editor can preserve the whole page, including its formatting. Choose **Use wiki editor** for the full editing tools.
+- Choose **File this note** on a saved Quick Note, select a section, then choose **Move note**. The note keeps its revision history, and links from other wiki pages follow the move. The destination section's access rules apply. Find recently filed notes on the destination section's home page or by searching for their titles.
 - **File → Today's Journal Entry** (⇧⌘J) opens today's page in the Journal (`journal:<date>`) in the editor, from the journal template.
 - The Journal page includes short prompts organized by category. Choose **Use this prompt** to open today's entry and add the prompt below any existing text. You can also save your own prompts under a category. Custom prompts are stored locally in this Mac's browser storage and kept separate for each wiki.
 - **Global shortcut ⌃⌥⌘N** does the same as New Note even while another app is in front (toggle in the File menu). If macOS or another
   app already uses that combination, it's silently skipped. While the app is locked, the shortcut does nothing.
-- While editing, **Draft saved** confirms ArchiveWiki has saved your current page text as an unpublished draft. ArchiveWiki checks the draft when you close the window or navigate from the editor with actions such as **New Note**, **Home**, or **Wiki Menu**. When a draft is available, open it from **Resume a draft** on Home and select **Recover draft**. **Save** publishes the page and clears its draft. **Cancel** discards it.
+- While editing, **Draft saved** confirms ArchiveWiki has saved your current page text as an unpublished draft. ArchiveWiki checks the draft when you close the window or navigate from the editor with actions such as **New Note**, **Home**, or **Wiki Menu**. On Home, **Resume a draft** lists each draft with its title, a short excerpt when available, and when you last edited it. Choose **Continue draft** to return to writing or **Compare or discard** to review the changes. If the saved page changed after you started writing, continuing opens the comparison. **Save** publishes the page and clears its draft. **Cancel** discards it.
 - **Simple writing view** brings common formatting controls together and hides the full editing toolbar. You can switch views at any time. Both views edit the same page text, including its DokuWiki formatting marks.
 - **Preview** moves keyboard focus to the rendered preview. Choose **Return to editing** to place focus back in the writing area.
 
@@ -294,6 +296,7 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 bash scripts/test-router.sh
 bash scripts/test-drafts.sh
+bash scripts/test-note-filing.sh
 node --test scripts/test-editor-drafts.cjs
 node --test scripts/test-quick-note.cjs scripts/test-search-ui.cjs
 node --test scripts/test-bible-references.cjs
@@ -309,12 +312,12 @@ bash scripts/bundle.sh
 
 `scripts/test-genealogy.php` checks the Genealogy workflows, and `scripts/test-awportfolio.php` checks Portfolio record summaries.
 `scripts/test-router.sh` exercises session protection and the password-reset exception. `scripts/test-drafts.sh` checks that drafts
-survive a server relaunch and can be recovered, saved, or discarded. `scripts/test-editor-drafts.cjs` checks the editor's draft
+survive a server relaunch and can be resumed, compared, saved, or discarded. `scripts/test-note-filing.sh` checks moves, links, and name collisions. `scripts/test-editor-drafts.cjs` checks the editor's draft
 behavior. `scripts/test-bible-references.cjs` covers passage lookup. The catalog and layout checks verify the bundled books,
 chapters, and reading metadata. The Quick Note and search tests cover formatting, keyboard navigation, and delayed search responses. The Bible study tests cover drafts, links, and chapter formatting. The build workflow runs these checks
 before packaging. Rebuild and install the app to apply changes to the embedded router, reader, or starter pages.
 
-For a release check, use a disposable wiki. Save and recover a formatted Quick Note after quitting, find a page at 200% zoom, and follow a backup from its first message to the file in Finder. Check these tasks using the keyboard, VoiceOver, and Voice Control. Test that errors explain what to do next.
+For a release check, use a disposable wiki. Resume a formatted Quick Note after quitting, add a link to another page, then save, file, and reopen the note. Find the note by title at 200% zoom. Follow a backup from its first message to the file in Finder. Check these tasks using the keyboard, VoiceOver, and Voice Control. Test that errors explain what to do next.
 
 To regenerate reading metadata offline, run `python3 scripts/generate-bible-layout.py /path/to/WEB.zip`. The generator verifies
 the checksum of the USFX file inside the archive against the bundled edition. The publisher’s current download may be a newer edition. The layout

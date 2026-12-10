@@ -1,4 +1,37 @@
+async function labelArchiveSearchResults() {
+  if (window.JSINFO?.ACT !== "search") return;
+  const linksById = new Map();
+  for (const link of document.querySelectorAll(
+    "#dokuwiki__content .search_quickhits a.wikilink1[title], #dokuwiki__content .search_fullpage_result dt a.wikilink1[title]"
+  )) {
+    const id = link.title;
+    if (!linksById.has(id)) linksById.set(id, []);
+    linksById.get(id).push(link);
+  }
+  const ids = Array.from(linksById.keys());
+  for (let index = 0; index < ids.length; index += 50) {
+    const query = new URLSearchParams();
+    for (const id of ids.slice(index, index + 50)) query.append("page[]", id);
+    try {
+      const response = await fetch("/_archivewiki/page-titles", {
+        method: "POST", mode: "same-origin", body: query
+      });
+      if (!response.ok) return;
+      for (const { id, title } of await response.json()) {
+        if (!title) continue;
+        for (const link of linksById.get(id) ?? []) {
+          if (link.textContent !== title) link.textContent = title;
+        }
+      }
+    } catch (_) {
+      // DokuWiki's original result links are still usable if the labels cannot be loaded.
+      return;
+    }
+  }
+}
+
 function labelArchiveSearch() {
+  labelArchiveSearchResults();
   const input = document.getElementById("qsearch__in");
   if (!input?.form) return;
   if (!input.labels.length && !input.hasAttribute("aria-label") && !input.hasAttribute("aria-labelledby")) {
@@ -85,31 +118,19 @@ function labelArchiveSearch() {
     const request = new AbortController();
     lookup = request;
     try {
-      const response = await fetch("/lib/exe/ajax.php", {
-        method: "POST",
+      const response = await fetch("/_archivewiki/page-titles?" + new URLSearchParams({ q: query }), {
         mode: "same-origin",
-        signal: request.signal,
-        body: new URLSearchParams({ call: "qsearch", q: encodeURIComponent(query) })
+        signal: request.signal
       });
       if (!response.ok) throw new Error("The title search did not complete.");
-      const html = await response.text();
+      const matches = await response.json();
       if (lookup !== request || input.value.trim() !== query) return;
-      const template = document.createElement("template");
-      template.innerHTML = html;
-      for (const match of template.content.querySelectorAll("li a[href]")) {
-        let destination;
-        try {
-          destination = new URL(match.getAttribute("href"), location.href);
-        } catch (_) {
-          continue;
-        }
-        if (destination.origin !== location.origin || destination.protocol !== location.protocol) continue;
-        const name = match.textContent.trim();
-        if (!name) continue;
+      for (const { id, title } of matches) {
+        if (!id || !title) continue;
         const item = document.createElement("li");
         const link = document.createElement("a");
-        link.href = destination.href;
-        link.textContent = name;
+        link.href = "/doku.php?" + new URLSearchParams({ id });
+        link.textContent = title;
         item.append(link);
         list.append(item);
       }

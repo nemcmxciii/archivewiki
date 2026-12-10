@@ -6,8 +6,8 @@ const vm = require('node:vm');
 
 const script = readFileSync(path.join(__dirname, '../src/quick-note.js'), 'utf8');
 const install = '  if (document.readyState === "loading")';
-const model = script.slice(0, script.lastIndexOf(install)) + '  return { formatNote, readNote, readBody };\n})();';
-const { formatNote, readNote, readBody } = vm.runInNewContext(model, {
+const model = script.slice(0, script.lastIndexOf(install)) + '  return { formatNote, readNote, readBody, noteEditingContext };\n})();';
+const { formatNote, readNote, readBody, noteEditingContext } = vm.runInNewContext(model, {
   Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
 });
 const defaultTitle = 'Quick note · 2026-12-04 at 11:42';
@@ -51,9 +51,56 @@ test('existing unsupported formatting stays in the wiki editor and the stock tag
     '====== Name ======\n\n{{some_plugin>opaque data}}',
     '====== Name ======\n\n  * Parent\n    * Child',
     '====== Name ======\n\n[[example|Named link]]',
+    '====== Name ======\n\n[[:example|{{image.png}}]]',
+    '====== Name ======\n\n[[:https://example.com|External link]]',
   ]) assert.equal(read(source), null);
   const stock = read('====== ' + legacyTitle + ' ======\n\n{{tag>journal}}\n');
   assert.equal(stock.title, '');
   assert.equal(stock.tagged, true);
   assert.equal(stock.blocks.length, 0);
+});
+
+test('absolute internal page links round-trip through editing, including in lists and bold text', () => {
+  const source = '====== Saved note ======\n\n**Check [[:reference:guide|Reference guide]] today.**\n\n  * [[:start|Home]]\n';
+  const recovered = read(source);
+  assert.equal(recovered.blocks[0].runs[1].link, 'reference:guide');
+  assert.equal(recovered.blocks[0].runs[1].text, 'Reference guide');
+  assert.equal(recovered.blocks[1].runs[0].link, 'start');
+  assert.equal(write(recovered), source);
+
+  const link = Object.assign(element('SPAN'), { dataset: {awNoteLink: 'reference:guide'}, textContent: 'Reference guide' });
+  const body = element('DIV', element('P', text('Check '), link, text(' today.')));
+  assert.equal(write({ title: 'Saved note', blocks: readBody(body), tagged: false }),
+    '====== Saved note ======\n\nCheck [[:reference:guide|Reference guide]] today.\n');
+});
+
+test('the visual editor preserves namespaced links rewritten by Move', () => {
+  const source = '====== Saved note ======\n\nSee [[portfolio:guide|Guide]] for details.\n';
+  const recovered = read(source);
+  assert.equal(recovered.blocks[0].runs[1].unprefixed, true);
+  assert.equal(write(recovered), source);
+  const link = Object.assign(element('SPAN'), {
+    dataset: { awNoteLink: 'portfolio:guide', awNoteLinkUnprefixed: 'true' },
+    textContent: 'Guide',
+  });
+  const body = element('DIV', element('P', text('See '), link, text(' for details.')));
+  assert.equal(write({ title: 'Saved note', blocks: readBody(body), tagged: false }), source);
+});
+
+test('published and filed notes remain eligible, with partial and historical editing staying in the wiki editor', () => {
+  function context(id, changes = {}, action = 'edit') {
+    const fields = { id, date: '1796310000', rev: '0', prefix: '.', suffix: '', ...changes };
+    return noteEditingContext({ elements: { namedItem: name => ({ value: fields[name] }) } }, action);
+  }
+
+  for (const section of ['journal', 'reference', 'portfolio', 'genealogy']) {
+    const note = context(section + ':note_2026-12-04_114200_01ab23cd');
+    assert.equal(note.isQuickNote, true);
+    assert.equal(note.defaultTitle, defaultTitle);
+  }
+  assert.equal(context('research_notes').defaultTitle, 'research notes');
+  assert.equal(context('research_notes', { prefix: 'previous section.' }), null);
+  assert.equal(context('research_notes', { suffix: 'next section' }), null);
+  assert.equal(context('research_notes', { rev: '1796310000' }), null);
+  assert.equal(context('research_notes', {}, 'draft'), null);
 });

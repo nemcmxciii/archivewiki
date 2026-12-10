@@ -213,10 +213,10 @@
   function showDrafts() {
     var page = document.querySelector("#dokuwiki__content .page");
     if (!page) return;
-    fetch(draftUrl).then(function (response) {
+    fetch(draftUrl + "?details=1").then(function (response) {
       if (response.ok) return response.json();
-    }).then(function (drafts) {
-      if (!Array.isArray(drafts) || !drafts.length) return;
+    }).then(function (details) {
+      if (!Array.isArray(details?.drafts) || !details.drafts.length) return;
       var section = document.createElement("section");
       var heading = document.createElement("h2");
       heading.textContent = "Resume a draft";
@@ -224,12 +224,46 @@
       section.setAttribute("aria-labelledby", heading.id);
       section.appendChild(heading);
       var list = document.createElement("ul");
-      for (var id of drafts) {
+      var timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+      for (var draft of details.drafts) {
         var item = document.createElement("li");
-        var link = document.createElement("a");
-        link.href = "/doku.php?" + new URLSearchParams({ id: id, do: "draft" });
-        link.textContent = id.replaceAll(":", " / ").replaceAll("_", " ");
-        item.appendChild(link);
+        var title = document.createElement("strong");
+        title.textContent = draft.title;
+        item.appendChild(title);
+        if (draft.editedAt > 0) {
+          var time = document.createElement("time");
+          var editedAt = new Date(draft.editedAt * 1000);
+          time.dateTime = editedAt.toISOString();
+          time.textContent = timeFormat.format(editedAt);
+          item.append(document.createTextNode(" · Last saved "), time);
+        }
+        if (draft.excerpt) {
+          var excerpt = document.createElement("p");
+          excerpt.textContent = draft.excerpt;
+          item.appendChild(excerpt);
+        }
+        var form = document.createElement("form");
+        form.method = "POST";
+        form.action = "/doku.php";
+        for (var [name, value] of Object.entries({
+          id: draft.id, sectok: details.sectok, aw_continue_draft: "1",
+        })) {
+          var field = document.createElement("input");
+          field.type = "hidden";
+          field.name = name;
+          field.value = value;
+          form.appendChild(field);
+        }
+        var resume = document.createElement("button");
+        resume.type = "submit";
+        resume.textContent = "Continue draft";
+        resume.setAttribute("aria-label", "Continue draft for " + draft.title);
+        var compare = document.createElement("a");
+        compare.href = "/doku.php?" + new URLSearchParams({ id: draft.id, do: "draft" });
+        compare.textContent = "Compare or discard";
+        compare.setAttribute("aria-label", "Compare or discard " + draft.title);
+        form.append(resume, document.createTextNode(" "), compare);
+        item.appendChild(form);
         list.appendChild(item);
       }
       section.appendChild(list);
