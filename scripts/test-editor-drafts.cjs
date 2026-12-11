@@ -128,25 +128,55 @@ test('draft progress stays visible while announcements report meaningful changes
   assert.equal(announcement.changes.length, 3);
 });
 
-test('draft recovery uses natural tab order', () => {
-  const buttons = ['recover', 'draftdel', 'show'].map((action, index) => ({
-    action, tabindex: index + 1,
-    removeAttribute(name) { delete this[name]; },
-  }));
-  const form = {
-    querySelector: selector => selector === 'button[name="do[recover]"]' ? buttons[0] : null,
-    querySelectorAll: () => buttons,
-  };
-  const document = {
-    readyState: 'complete',
-    querySelector: () => null,
-    getElementById: id => id === 'dw__editform' ? form : null,
-  };
-  vm.runInNewContext(script, {
-    window: { JSINFO: { id: 'journal:test' } },
-    document, URLSearchParams, location: { pathname: '/doku.php', search: '?do=draft' },
-  });
-  assert.deepEqual(buttons.map(button => button.tabindex), [undefined, undefined, undefined]);
+test('draft recovery focuses its context and keeps the actions in natural tab order', () => {
+  for (const state of ['comparison', 'conflict', 'already-focused']) {
+    const buttons = ['recover', 'draftdel', 'show'].map((action, index) => ({
+      action, tabindex: index + 1,
+      removeAttribute(name) { delete this[name]; },
+    }));
+    const added = [];
+    const heading = {
+      focus() { document.activeElement = this; },
+      insertAdjacentElement(position, element) { added.push([position, element]); },
+    };
+    const warning = { focus() { document.activeElement = this; } };
+    const body = {};
+    const currentFocus = state === 'already-focused' ? buttons[0] : body;
+    const form = {
+      id: 'dw__editform',
+      closest: selector => selector === '.page' ? { querySelector: tag => tag === 'h1' ? heading : null } : null,
+      querySelector: selector => selector === 'button[name="do[recover]"]' ? buttons[0] : null,
+      querySelectorAll: () => buttons,
+      setAttribute(name, value) { this[name] = value; },
+      focus() { document.activeElement = this; },
+    };
+    const document = {
+      readyState: 'complete', body, activeElement: currentFocus,
+      querySelector: selector => selector === '#dokuwiki__content > .pad > .error' && state === 'conflict' ? warning : null,
+      getElementById: id => id === 'dw__editform' ? form : null,
+      createElement: tag => ({
+        tag,
+        appendChild(child) { this.child = child; },
+        addEventListener(name, handler) { this[name] = handler; },
+      }),
+    };
+    vm.runInNewContext(script, {
+      window: { JSINFO: { id: 'journal:test' } },
+      document, URLSearchParams, location: { pathname: '/doku.php', search: '?do=draft' },
+    });
+    const expectedFocus = state === 'comparison' ? heading : state === 'conflict' ? warning : currentFocus;
+    assert.equal(document.activeElement, expectedFocus);
+    if (state !== 'already-focused') assert.equal(expectedFocus.tabIndex, -1);
+    assert.deepEqual(buttons.map(button => button.tabindex), [undefined, undefined, undefined]);
+    assert.equal(form['aria-label'], 'Draft actions');
+    assert.equal(form.tabIndex, -1);
+    assert.equal(added[0][0], 'afterend');
+    const link = added[0][1].child;
+    assert.equal(link.href, '#dw__editform');
+    assert.equal(link.textContent, 'Go to draft actions');
+    link.click({ preventDefault() {} });
+    assert.equal(document.activeElement, form);
+  }
 });
 
 test('preview focuses its heading and provides a direct return to the editor', () => {

@@ -21,11 +21,14 @@ function fixture({ searchResults = [] } = {}) {
       classList: { add() {} },
       textContent: "",
       setAttribute(key, value) { attributes[key] = value; },
+      getAttribute(key) { return attributes[key] ?? null; },
       hasAttribute(key) { return key in attributes; },
       removeAttribute(key) { delete attributes[key]; },
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },
-      before() {},
+      before(node) {
+        if (node.tagName === "label" && this.labels) this.labels.push(node);
+      },
       replaceWith() {},
       focus() { document.activeElement = this; },
       contains(other) { return this === other || this.children.some(child => child.contains(other)); },
@@ -52,12 +55,15 @@ function fixture({ searchResults = [] } = {}) {
   const button = element("button");
   form.querySelector = () => button;
   form.append(input, button, placeholder);
+  const fullTextQuery = element("input");
+  fullTextQuery.labels = [];
 
   const document = {
     head: element("head"),
     activeElement: input,
     getElementById: id => nodes.find(node => node.id === id),
     addEventListener() {},
+    querySelector: () => fullTextQuery,
     querySelectorAll: () => searchResults,
     createElement: element
   };
@@ -77,13 +83,15 @@ function fixture({ searchResults = [] } = {}) {
       return new Promise(resolve => requests.push({
         url,
         options,
-        finish: matches => resolve({ ok: true, json: async () => matches })
+        finish: matches => resolve({ ok: true, json: async () => matches }),
+        fail: () => resolve({ ok: false })
       }));
     }
   });
   const panel = document.getElementById("aw-archive-search-results");
+  const status = document.getElementById("aw-archive-search-status");
   return {
-    input, panel, button, requests,
+    input, panel, status, button, fullTextQuery, requests,
     get focused() { return document.activeElement; },
     type(value, event = {}) {
       input.value = value;
@@ -108,6 +116,8 @@ const matches = [
 
 test("title suggestions link to wiki pages and leave page-text search available", async () => {
   const app = fixture();
+  assert.equal(app.input.labels[0].textContent, "Search the archive");
+  assert.equal(app.input.labels[0].htmlFor, app.input.id);
   assert.equal(app.button.textContent, "Search page text");
   app.type("C++ & Family");
   app.tick();
@@ -117,6 +127,8 @@ test("title suggestions link to wiki pages and leave page-text search available"
   app.requests[0].finish(matches);
   await waitForRequest();
   assert.equal(app.panel.hidden, false);
+  assert.equal(app.panel.querySelectorAll("ul")[0].getAttribute("role"), "list");
+  assert.equal(app.status.textContent, "2 matching page titles. Press Down Arrow to browse.");
   const links = app.panel.querySelectorAll("a");
   assert.deepEqual(links.map(link => link.textContent), ["Family recipe", "Bible study"]);
   assert.equal(new URL(links[0].href, "http://localhost").searchParams.get("id"), matches[0].id);
@@ -130,6 +142,30 @@ test("title suggestions link to wiki pages and leave page-text search available"
   assert.equal(app.input.value, "C++ & Family");
   assert.equal(app.focused, app.input);
   assert.equal(app.panel.hidden, true);
+  assert.equal(app.status.textContent, "");
+});
+
+test("empty title searches and failures give visible, polite guidance without moving focus", async () => {
+  const app = fixture();
+  assert.equal(app.status.getAttribute("role"), "status");
+  assert.equal(app.status.getAttribute("aria-atomic"), "true");
+  assert.notEqual(app.status.className, "a11y");
+
+  app.type("nothing matches");
+  app.tick();
+  app.requests[0].finish([]);
+  await waitForRequest();
+  assert.equal(app.panel.hidden, true);
+  assert.equal(app.status.textContent, "No matching page titles. Use Search page text to search within pages.");
+  assert.equal(app.focused, app.input);
+
+  app.type("another title");
+  app.tick();
+  app.requests[1].fail();
+  await waitForRequest();
+  assert.equal(app.panel.hidden, true);
+  assert.equal(app.status.textContent, "Title matches could not be loaded. Use Search page text to search within pages.");
+  assert.equal(app.focused, app.input);
 });
 
 test("Escape and new input invalidate pending title searches", async () => {
@@ -173,6 +209,8 @@ test("full-text result labels use the visible page title without changing the de
   const full = { ...quick };
   const sparse = { title: "project:start", href: "/doku.php?id=project:start", textContent: "start" };
   const app = fixture({ searchResults: [quick, full, sparse] });
+  assert.equal(app.fullTextQuery.labels[0].textContent, "Search within pages");
+  assert.equal(app.fullTextQuery.labels[0].htmlFor, app.fullTextQuery.id);
   assert.equal(app.requests[0].url, "/_archivewiki/page-titles");
   assert.deepEqual(app.requests[0].options.body.getAll("page[]"), [id, sparse.title]);
   app.requests[0].finish([matches[0]]);

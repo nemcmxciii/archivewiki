@@ -26,8 +26,11 @@ BASE="http://127.0.0.1:$PORT"
 ENDPOINT="$BASE/_archivewiki/drafts"
 COOKIE="$TEMP_DIR/cookies"
 request() { curl --silent --show-error --fail --cookie "$COOKIE" --cookie-jar "$COOKIE" "$@"; }
+page_lock() { "$PHP" -n -r 'echo $argv[1], "/data/locks/", md5($argv[2]), ".lock";' "$WIKI" "$1"; }
 start() {
-  ARCHIVEWIKI_TOKEN="$1" "$PHP" -n -S "127.0.0.1:$PORT" -t "$WIKI" "$TEMP_DIR/router.php" >> "$TEMP_DIR/server.log" 2>&1 &
+  local launch_token="$1"
+  shift
+  ARCHIVEWIKI_TOKEN="$launch_token" "$PHP" -n "$@" -S "127.0.0.1:$PORT" -t "$WIKI" "$TEMP_DIR/router.php" >> "$TEMP_DIR/server.log" 2>&1 &
   SERVER_PID=$!
   for _ in $(seq 1 50); do
     if curl --silent --output /dev/null "$BASE/doku.php"; then break; fi
@@ -40,17 +43,37 @@ stop() {
   SERVER_PID=""
 }
 
-start test-drafts-launch
+# Match the desktop app's named profile configuration. Router requests must use this session too.
+PROFILE_PRELOAD="$TEMP_DIR/session.php"
+printf '<?php\ndefine("DOKU_SESSION_NAME", "DwaDraftProfileTest");\n' > "$PROFILE_PRELOAD"
+start test-drafts-launch -d "auto_prepend_file=$PROFILE_PRELOAD"
 test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$ENDPOINT")" = 403
 curl --silent --show-error --fail --cookie-jar "$COOKIE" "$BASE/doku.php?aw=test-drafts-launch" >/dev/null
 test "$(request "$ENDPOINT")" = '[]'
 request "$BASE/doku.php?do=edit&id=journal:quick_note" > "$TEMP_DIR/editor"
 grep -q 'id="edbtn__save"' "$TEMP_DIR/editor"
 test "$(request "$ENDPOINT" --data 'id=journal:quick_note&prefix=.&suffix=&date=0' \
-  --data-urlencode 'wikitext='$'====== Family recipe ======\n\n**A thought** written just before leaving.')" = '{"saved":true}'
+  --data-urlencode 'wikitext='$'====== Family recipe ======\n\n**A thought** written just before leaving.\n\n===== Next steps =====\n\n  * Finish verification.[[:reference:reading_plan|Reading plan]]\n  * Try <nowiki>**literal**</nowiki> [[unfinished\n\n{{tag>journal}}')" = '{"saved":true}'
+grep -q $'\tDwaDraftProfileTest\t' "$COOKIE"
+test "$(grep -c $'\tDokuWiki\t' "$COOKIE")" = 0
+LOCK="$(page_lock journal:quick_note)"
+test -f "$LOCK"
+
+# A different browser session cannot release this lock, and a separate page remains locked.
+OWNING_COOKIE="$COOKIE"
+COOKIE="$TEMP_DIR/other-cookies"
+request "$BASE/doku.php?aw=test-drafts-launch" >/dev/null
 request "$ENDPOINT" --data 'id=journal:quick_note&release=1' >/dev/null
+test -f "$LOCK"
+request "$BASE/doku.php?do=edit&id=journal:another_note" >/dev/null
+OTHER_LOCK="$(page_lock journal:another_note)"
+test -f "$OTHER_LOCK"
+COOKIE="$OWNING_COOKIE"
+request "$ENDPOINT" --data 'id=journal:quick_note&release=1' >/dev/null
+test ! -f "$LOCK"
+test -f "$OTHER_LOCK"
 stop
-start test-drafts-relaunch
+start test-drafts-relaunch -d "auto_prepend_file=$PROFILE_PRELOAD"
 rm "$COOKIE"
 curl --silent --show-error --fail --cookie-jar "$COOKIE" "$BASE/doku.php?aw=test-drafts-relaunch" >/dev/null
 test "$(request "$ENDPOINT")" = '["journal:quick_note"]'
@@ -61,7 +84,9 @@ assert data["sectok"] == ""
 [draft] = data["drafts"]
 assert draft["id"] == "journal:quick_note"
 assert draft["title"] == "Family recipe"
-assert draft["excerpt"] == "A thought written just before leaving."
+assert draft["excerpt"] == (
+    "A thought written just before leaving. Next steps Finish verification. Reading plan Try **literal** [[unfinished"
+)
 assert draft["editedAt"] > 0
 '
 request "$BASE/doku.php?do=draft&id=journal:quick_note" > "$TEMP_DIR/recovered"
@@ -70,6 +95,7 @@ request "$BASE/doku.php" --data 'id=journal:quick_note&aw_continue_draft=1' > "$
 grep -q 'id="edbtn__save"' "$TEMP_DIR/editor"
 grep -q 'Family recipe' "$TEMP_DIR/editor"
 grep -q '\*\*A thought\*\* written just before leaving.' "$TEMP_DIR/editor"
+test "$(grep -c $'\tDokuWiki\t' "$COOKIE")" = 0
 test ! -e "$WIKI/data/pages/journal/quick_note.txt"
 grep -Eq 'name="date"[^>]*value="1"|value="1"[^>]*name="date"' "$TEMP_DIR/editor"
 test "$(request "$ENDPOINT" --data 'id=journal:quick_note&prefix=.&suffix=&date=1' \

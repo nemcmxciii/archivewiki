@@ -17,6 +17,28 @@
     for (var button of form.querySelectorAll('button[name="do[recover]"], button[name="do[draftdel]"], button[name="do[show]"]')) {
       button.removeAttribute("tabindex");
     }
+    var heading = form.closest(".page")?.querySelector("h1");
+    if (!heading) return;
+
+    var shortcut = document.createElement("p");
+    var link = document.createElement("a");
+    link.href = "#" + form.id;
+    link.textContent = "Go to draft actions";
+    link.addEventListener("click", function (event) {
+      event.preventDefault();
+      form.focus();
+    });
+    shortcut.appendChild(link);
+    heading.insertAdjacentElement("afterend", shortcut);
+    form.setAttribute("aria-label", "Draft actions");
+    form.tabIndex = -1;
+
+    if (document.activeElement === document.body) {
+      var warning = document.querySelector("#dokuwiki__content > .pad > .error");
+      var start = warning || heading;
+      start.tabIndex = -1;
+      start.focus();
+    }
   }
 
   function initialize() {
@@ -32,13 +54,14 @@
     var form = editor.form;
     var status = document.createElement("p");
     status.className = "aw-draft-status";
+    status.setAttribute("aria-hidden", "true");
     var announcement = document.createElement("p");
     announcement.className = "a11y";
     announcement.setAttribute("role", "status");
     announcement.setAttribute("aria-atomic", "true");
     var oldStatus = document.getElementById("draft__status");
     if (oldStatus) {
-      if (oldStatus.textContent.trim()) status.textContent = "Draft saved";
+      if (oldStatus.textContent.trim()) status.textContent = announcement.textContent = "Draft saved";
       oldStatus.hidden = true;
       oldStatus.insertAdjacentElement("afterend", announcement);
       oldStatus.insertAdjacentElement("afterend", status);

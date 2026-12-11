@@ -87,4 +87,4 @@
   cursor: pointer;
 }
 
-.dokuwiki .aw-quick-note-feedback:empty { display: none; }
+.dokuwiki .aw-quick-note-feedback:empty { margin: 0; }
