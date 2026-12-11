@@ -87,6 +87,14 @@ if ($password_reset_request) {
     header('Cache-Control: no-store, private');
 }
 
+$continue_draft = $path === '/doku.php' && ($_POST['aw_continue_draft'] ?? null) === '1';
+if ($continue_draft || str_starts_with($path, '/_archivewiki/')) {
+    // PHP's built-in server skips auto_prepend_file when this router handles a request itself.
+    // Use the same profile-specific session as the stock wiki before loading DokuWiki.
+    $session_preload = ini_get('auto_prepend_file');
+    if ($session_preload && $session_preload !== 'none') require_once $session_preload;
+}
+
 function archivewiki_draft_snapshot(\dokuwiki\Draft $draft): ?array
 {
     $filename = $draft->getDraftFilename();
@@ -121,7 +129,18 @@ function archivewiki_draft_summary(string $id, array $draft): array
             ? 'Untitled Quick Note'
             : str_replace('_', ' ', noNS($id));
     }
-    $preview = preg_replace('/^[ \t]*(?:\{\{[^\n]*\}\}[ \t]*$|[*-][ \t]+)|<\/?nowiki>|\*\*|__/m', '', $preview);
+    $preview = preg_replace('/^[ \t]*(?:\{\{[^\n]*\}\}[ \t]*$|[*-][ \t]+)/m', '', $preview) ?? $preview;
+    $preview = preg_replace('/^[ \t]*(={2,6})[ \t]+(.+?)[ \t]+\1[ \t]*$/m', '$2', $preview) ?? $preview;
+    $preview = preg_replace_callback(
+        '~<nowiki>(?<literal>.*?)</nowiki>|(?<punctuation>[.!?;:]?)\[\[[^\[\]|\r\n]+\|(?<label>[^\[\]\r\n]+)\]\]|\*\*|__~s',
+        static function (array $token): string {
+            if (!isset($token['label'])) return $token['literal'] ?? '';
+            // A link inserted after a sentence can be adjacent to its punctuation in the draft.
+            $separator = $token['punctuation'] === '' ? '' : $token['punctuation'] . ' ';
+            return $separator . $token['label'];
+        },
+        $preview
+    ) ?? $preview;
     $excerpt = trim(preg_replace('/\s+/u', ' ', $preview) ?? '');
     return [
         'id' => $id,
@@ -131,7 +150,7 @@ function archivewiki_draft_summary(string $id, array $draft): array
     ];
 }
 
-if ($path === '/doku.php' && ($_POST['aw_continue_draft'] ?? null) === '1') {
+if ($continue_draft) {
     header('Cache-Control: no-store, private');
     require_once $_SERVER['DOCUMENT_ROOT'] . '/inc/init.php';
     $id = cleanID($INPUT->post->str('id'));

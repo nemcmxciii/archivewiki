@@ -1,5 +1,4 @@
 async function labelArchiveSearchResults() {
-  if (window.JSINFO?.ACT !== "search") return;
   const linksById = new Map();
   for (const link of document.querySelectorAll(
     "#dokuwiki__content .search_quickhits a.wikilink1[title], #dokuwiki__content .search_fullpage_result dt a.wikilink1[title]"
@@ -30,18 +29,25 @@ async function labelArchiveSearchResults() {
   }
 }
 
+function addArchiveSearchLabel(input, text, id) {
+  if (!input || input.labels.length || input.hasAttribute("aria-label") || input.hasAttribute("aria-labelledby")) return;
+  input.id ||= id;
+  const label = document.createElement("label");
+  label.className = "aw-archive-search-label";
+  label.htmlFor = input.id;
+  label.textContent = text;
+  input.before(label);
+}
+
 function labelArchiveSearch() {
-  labelArchiveSearchResults();
+  if (window.JSINFO?.ACT === "search") {
+    const query = document.querySelector('#dokuwiki__content form.search-results-form input[name="q"]');
+    addArchiveSearchLabel(query, "Search within pages", "aw-archive-page-text-query");
+    labelArchiveSearchResults();
+  }
   const input = document.getElementById("qsearch__in");
   if (!input?.form) return;
-  if (!input.labels.length && !input.hasAttribute("aria-label") && !input.hasAttribute("aria-labelledby")) {
-    const label = document.createElement("label");
-    label.className = "aw-archive-search-label";
-    label.htmlFor = input.id;
-    label.textContent = "Search the archive";
-    input.before(label);
-  }
-
+  addArchiveSearchLabel(input, "Search the archive", "qsearch__in");
   const form = input.form;
   const fallback = document.getElementById("qsearch__out");
   const submit = form.querySelector('button[type="submit"]');
@@ -54,13 +60,37 @@ function labelArchiveSearch() {
   const style = document.createElement("style");
   style.textContent = `
     #dw__search.aw-title-search { max-inline-size: 100%; }
-    #dw__search.aw-title-search > .no { text-align: start; }
-    #dw__search.aw-title-search button { white-space: normal; }
+    #dw__search.aw-title-search > .no {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .35rem .5rem;
+      text-align: start;
+    }
+    #dw__search.aw-title-search #qsearch__in {
+      flex: 1 1 13rem;
+      min-inline-size: 0;
+    }
+    #dw__search.aw-title-search button[type="submit"] {
+      inline-size: auto;
+      block-size: auto;
+      min-block-size: 2rem;
+      max-inline-size: 100%;
+      margin-inline: 0;
+      padding: .2rem .55rem;
+      background-image: none;
+      text-indent: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .search-results-form .aw-archive-search-label { display: block; }
+    .aw-archive-search-status { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
+    .aw-archive-search-status:empty { position: absolute; }
     #aw-archive-search-results {
       box-sizing: border-box;
+      flex-basis: 100%;
       max-block-size: min(18rem, 46vh);
       overflow: auto;
-      margin-block-start: .35rem;
       padding: .3rem .55rem;
       border: 1px solid var(--aw-terminal-line, #58955c);
       background: var(--aw-terminal-surface, #17281b);
@@ -89,15 +119,18 @@ function labelArchiveSearch() {
   heading.textContent = "Matching page titles";
   results.setAttribute("aria-labelledby", heading.id);
   const list = document.createElement("ul");
+  // WebKit can omit list semantics when CSS removes the list markers.
+  list.setAttribute("role", "list");
   results.append(heading, list);
   const status = document.createElement("p");
-  status.className = "a11y";
+  status.className = "aw-archive-search-status";
+  status.id = "aw-archive-search-status";
   status.setAttribute("role", "status");
   status.setAttribute("aria-atomic", "true");
   input.setAttribute("aria-controls", results.id);
   input.autocomplete = "off";
   // The core widget looks up the old popup by ID when DokuWiki initializes.
-  fallback.replaceWith(results, status);
+  fallback.replaceWith(status, results);
 
   let timer;
   let lookup;
@@ -140,7 +173,7 @@ function labelArchiveSearch() {
         ? count + (count === 1 ? " matching page title." : " matching page titles.") + " Press Down Arrow to browse."
         : "No matching page titles. Use Search page text to search within pages.";
     } catch (_) {
-      if (lookup === request) status.textContent = "Title matches could not be loaded. You can still search page text.";
+      if (lookup === request) status.textContent = "Title matches could not be loaded. Use Search page text to search within pages.";
     } finally {
       if (lookup === request) lookup = null;
     }

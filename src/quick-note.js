@@ -244,10 +244,11 @@
     const bodyLabel = document.createElement("p");
     bodyLabel.id = "aw-quick-note-body-label";
     bodyLabel.className = "aw-editor-label";
-    bodyLabel.textContent = "Note body";
+    bodyLabel.textContent = isQuickNote ? "Note body" : "Page body";
     const status = document.createElement("p");
     status.className = "aw-quick-note-feedback";
     status.setAttribute("role", "status");
+    status.setAttribute("aria-atomic", "true");
 
     let visual = false;
     let tagged = false;
@@ -310,9 +311,10 @@
         selection.removeAllRanges();
         selection.addRange(range);
       }
-      document.execCommand(name, false, value);
+      const applied = document.execCommand(name, false, value);
       sync();
       saveSelection();
+      return applied;
     }
     const formats = document.createElement("div");
     formats.className = "aw-quick-note-formats";
@@ -347,7 +349,9 @@
     query.dir = "auto";
     const searchStatus = document.createElement("p");
     searchStatus.setAttribute("role", "status");
+    searchStatus.setAttribute("aria-atomic", "true");
     const matches = document.createElement("ul");
+    matches.setAttribute("role", "list");
     matches.setAttribute("aria-label", "Matching pages");
     let linkTimer;
     let linkLookup;
@@ -379,8 +383,9 @@
       if (nearLink) caret.setStartAfter(nearLink);
       range = caret;
       closePicker(false);
-      status.textContent = "";
-      command("insertHTML", visualLink(page.id, label).outerHTML + " ");
+      const added = command("insertHTML", visualLink(page.id, label).outerHTML + " ");
+      status.textContent = added ? "Added a link to " + page.title.trim() + "." :
+        "Could not add the link. Put the cursor in the note body and try again.";
     }
     async function findPages(value) {
       const request = new AbortController();
@@ -417,6 +422,7 @@
       query.value = "";
       matches.replaceChildren();
       searchStatus.textContent = "";
+      status.textContent = "";
       picker.hidden = false;
       linkButton.setAttribute("aria-expanded", "true");
       query.focus();
@@ -431,14 +437,26 @@
       if (value && !event.isComposing) linkTimer = setTimeout(() => findPages(value), 250);
     });
     picker.addEventListener("keydown", event => {
-      if (event.isComposing || event.defaultPrevented) return;
+      if (event.isComposing || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       if (event.key === "Escape") {
         event.preventDefault();
         closePicker(true);
-      } else if (event.target === query && (event.key === "Enter" || event.key === "ArrowDown")) {
+        return;
+      }
+      if (event.target === query && event.key === "Enter") {
         event.preventDefault();
         matches.querySelector("button")?.focus();
+        return;
       }
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      const buttons = Array.from(matches.querySelectorAll("button"));
+      const current = buttons.indexOf(event.target);
+      if (current === -1 && (event.target !== query || event.key === "ArrowUp")) return;
+      const nextIndex = event.key === "ArrowDown" ? current + 1 : current - 1;
+      const next = nextIndex === -1 ? query : buttons[nextIndex];
+      if (!next) return;
+      event.preventDefault();
+      next.focus();
     });
     picker.append(queryLabel, query, searchStatus, matches, button("Cancel linking", () => closePicker(true)));
     formats.append(boldButton, headingButton, listButton, linkButton);
