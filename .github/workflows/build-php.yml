@@ -82,9 +82,16 @@ jobs:
             "https://www.php.net/distributions/php-$PHP_VERSION.tar.xz" \
             -o php-source.tar.xz
           printf '%s  php-source.tar.xz\n' "$PHP_SOURCE_SHA256" | shasum -a 256 -c -
-          mkdir verified-php-source
-          tar -xJf php-source.tar.xz -C verified-php-source --strip-components=1
-          grep -Fxq "#define PHP_VERSION \"$PHP_VERSION\"" verified-php-source/main/php_version.h
+          # StaticPHP 3.0.0 uses custom-local directories in place, but its PHP
+          # extraction and extension hooks still require SOURCE_PATH/php-src.
+          [[ ! -e source/php-src && ! -L source/php-src ]]
+          mkdir -p source/php-src
+          tar -xJf php-source.tar.xz -C source/php-src --strip-components=1
+          grep -Fxq "#define PHP_VERSION \"$PHP_VERSION\"" source/php-src/main/php_version.h
+          test -f source/php-src/ext/gd/config.w32
+          test -f source/php-src/ext/gd/config.m4
+          test -f source/php-src/ext/mbstring/config.m4
+          test -f source/php-src/ext/pdo_sqlite/config.m4
       - name: Write the static PHP build configuration
         run: |
           set -euo pipefail
@@ -93,12 +100,13 @@ jobs:
           extensions: "bcmath,bz2,calendar,ctype,curl,dom,exif,fileinfo,filter,gd,iconv,mbregex,mbstring,mysqli,mysqlnd,opcache,openssl,pcntl,pdo,pdo_mysql,pdo_sqlite,phar,posix,session,simplexml,sockets,sqlite3,tokenizer,xml,xmlreader,xmlwriter,zip,zlib"
           sapi:
             - cli
+          clean-build: false
           download-options:
             prefer-source: true
             no-alt: true
             retry: 3
             custom-local:
-              - "php-src:$PWD/verified-php-source"
+              - "php-src:$PWD/source/php-src"
           EOT
       - name: Build PHP
         env:
@@ -106,6 +114,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          export SOURCE_PATH="$PWD/source"
           ./spc craft -vvv --no-interaction
       - name: Verify the built runtime
         id: verify
