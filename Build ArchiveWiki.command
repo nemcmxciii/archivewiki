@@ -14,7 +14,8 @@ if ! xcode-select -p >/dev/null 2>&1; then
   fail "Finish that installer, then double-click this file again."
 fi
 
-# 2. Rust
+# 2. Python and Rust
+command -v python3 >/dev/null 2>&1 || fail "Python 3 is required to verify and extract the dependencies. Install Python 3, then try again."
 [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 if ! command -v cargo >/dev/null 2>&1; then
   echo "Rust is not installed. It is needed only to build the app (installs to ~/.cargo, no admin rights)."
@@ -25,7 +26,7 @@ if ! command -v cargo >/dev/null 2>&1; then
 fi
 
 # 3. Build
-bash scripts/bundle.sh || fail "Build failed. Copy the messages above into Claude and it will fix them."
+bash scripts/bundle.sh || fail "Build failed. Review the messages above for the failed step."
 
 echo
 echo "✓ Built:  dist/ArchiveWiki.app   and   dist/ArchiveWiki.dmg"

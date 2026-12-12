@@ -8,20 +8,37 @@ on:
     tags: ["v*"]
 permissions:
   contents: read
+env:
+  RUST_VERSION: '1.100.0'
 jobs:
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+
   validate:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          persist-credentials: false
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable action
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
           components: rustfmt, clippy
       - name: Check shell syntax
         run: |
           for f in scripts/*.sh; do bash -n "$f"; done
           bash -n "Build ArchiveWiki.command"
+      - name: Test dependency verification
+        run: bash scripts/test-fetch-deps.sh
       - name: Verify lockfile
         run: cargo test --locked
       - name: Test editing and search
@@ -42,7 +59,13 @@ jobs:
     runs-on: macos-latest   # Apple silicon (arm64); tracks the current supported image
     timeout-minutes: 40 # a hang fails with a log instead of lingering
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable action
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
       - name: Show toolchain
         run: |
           uname -m
@@ -64,10 +87,11 @@ jobs:
         run: cargo build --release --locked --verbose
       - name: 3 - Bundle app and dmg
         run: bash scripts/bundle.sh
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ArchiveWiki-macOS-arm64
           path: dist/ArchiveWiki.dmg
+          if-no-files-found: error
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -77,9 +101,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: ArchiveWiki-macOS-arm64
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: ArchiveWiki.dmg

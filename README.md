@@ -45,6 +45,7 @@ GitHub builds are ad-hoc signed. The run page identifies the exact commit and li
 If macOS prompts you about a trusted download, follow [Apple's instructions](https://support.apple.com/en-us/102445).
 
 ## Build manually (on the Mac)
+Building requires Xcode command line tools, Rust, and Python 3 for verified dependency extraction.
 ```bash
 xcode-select --install                                   # once
 curl https://sh.rustup.rs -sSf | sh                      # once, if Rust isn't installed
@@ -53,8 +54,8 @@ open "dist/ArchiveWiki.app"
 ```
 The repository includes a green text-mode 1024×1024 app icon at `assets/icon.png`. Replace it with a custom 1024×1024 PNG
 before bundling to use a different app icon; rerunning the branding generator restores the built-in version.
-DokuWiki comes from `vendor/dokuwiki.tar` (release "Mort" 2026-07-14c, requires PHP 8.2+). To use a different release,
-update the pinned version and checksum, replace that tar (top folder `dokuwiki/`), and delete `resources/dokuwiki`.
+DokuWiki comes from `vendor/dokuwiki.tar` (release "Mort" 2026-07-14d, requires PHP 8.2+). To use a different release,
+update the pinned version and checksum and replace that tar (top folder `dokuwiki/`).
 If the tar is absent, the script downloads the release pinned in `dependencies.lock`.
 Dev run: `./scripts/fetch-deps.sh && cargo run --locked`.
 
@@ -62,13 +63,23 @@ Dev run: `./scripts/fetch-deps.sh && cargo run --locked`.
 
 `dependencies.lock` pins the build-time DokuWiki and PHP versions and their GitHub
 Release SHA-256 digests. The vendored DokuWiki tar has its own checksum in
-`dependencies.sha256`. The build verifies dependency archives when it extracts them. Existing
-`resources/php` and `resources/dokuwiki` are reused, so clear the corresponding local cache when
-changing a version. Publish the desired PHP build and update its version and digest in `dependencies.lock`.
+`dependencies.sha256`. Every build verifies the source archives against the expected checksums and
+recreates `resources/php` and `resources/dokuwiki` from the verified contents. Cached source archives
+under `build/` can be used offline when their checksums match. Existing extracted resources are regenerated.
 When updating DokuWiki, refresh the lockfile, vendored tar, and `dependencies.sha256`, then run validation.
 
-`PHP_VERSION`, `PHP_URL`, and `PHP_SHA256` apply when fetching PHP. `DOKUWIKI_VERSION` and
-`DOKUWIKI_SHA256` apply to DokuWiki downloads when the vendored tar is absent.
+For PHP, run **Build PHP** on the repository's main branch with the exact desired patch version
+(for example `8.3.37`) and its official PHP source SHA-256. Enable publication when ready to issue the release.
+The workflow uses a pinned StaticPHP builder, verifies the expected PHP version and runtime requirements,
+and publishes it from a separate release job. Update the PHP version and the published asset's SHA-256 in
+`dependencies.lock`, then rebuild and validate ArchiveWiki. GitHub Actions are pinned to source commits,
+dependency review checks pull requests, and Dependabot proposes periodic Cargo and GitHub Actions updates.
+
+`PHP_VERSION`, `PHP_URL`, and `PHP_SHA256` support alternate verified PHP downloads. Custom URLs need
+an explicit PHP version and SHA-256. The default PHP release repository is `nemcmxciii/archivewiki`;
+set `ARCHIVEWIKI_REPO` to select another repository. `DOKUWIKI_VERSION` and `DOKUWIKI_SHA256` support
+alternate verified DokuWiki downloads. Provide a matching checksum whenever overriding the locked
+DokuWiki version.
 `ARCHIVEWIKI_PHP_SHA256` and `ARCHIVEWIKI_DOKUWIKI_SHA256` support runtime updater overrides.
 
 ## How it works
@@ -275,7 +286,7 @@ Run `python3 scripts/generate-branding.py` to regenerate the stock icon and the 
   compatibility isn't put at risk. A running copy lives in `Application Support/ArchiveWiki/runtime/php`; the signed .app is never modified.
   The new build must run, report the expected version and include every extension the current build has. After swapping it in, ArchiveWiki
   restarts the server and confirms DokuWiki answers; if not, it switches back to the previous PHP (`php.prev`) automatically.
-  Moving to a new PHP *line* (e.g. 8.3 → 8.4) is deliberately manual: publish that PHP line with the **Build PHP** workflow,
+  Moving to a new PHP *line* (e.g. 8.3 → 8.4) is deliberately manual: build an exact patch in that line with the **Build PHP** workflow,
   update the pinned version and SHA-256 in `dependencies.lock`, then rebuild the app.
 - Only one update is applied at a time: if both are available, DokuWiki goes first and PHP is offered on the next check.
 - **ArchiveWiki → Check for DokuWiki and PHP Updates…** runs a check on demand. **Automatically Check for DokuWiki and PHP Updates** controls the launch check.
@@ -290,6 +301,7 @@ From the repository root on a supported Mac with the build tools, Node.js, and P
 
 ```bash
 bash scripts/fetch-deps.sh
+bash scripts/test-fetch-deps.sh
 ./resources/php scripts/test-genealogy.php
 ./resources/php scripts/test-awportfolio.php
 cargo test --locked
