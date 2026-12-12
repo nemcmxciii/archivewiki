@@ -211,6 +211,6 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" |
             jq -e --arg ref "refs/tags/$tag" 'all(.[]; .ref != $ref)' > /dev/null
           gh release create "$tag" "$archive" "$archive.sha256" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
             --title "PHP $PHP_VERSION (static, macOS arm64, with pdo_sqlite)" \
             --notes "Built with StaticPHP $SPC_VERSION (SHA-256: $SPC_SHA256) and official PHP source tar.xz (SHA-256: $PHP_SOURCE_SHA256). Source commit: $GITHUB_SHA. SHA-256 for the archive is attached."

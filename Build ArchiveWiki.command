@@ -27,9 +27,11 @@ fi
 
 # 3. Build
 bash scripts/bundle.sh || fail "Build failed. Review the messages above for the failed step."
+DMG_NAME="$(bash scripts/version.sh artifact)" || fail "Could not determine the installer filename."
 
 echo
-echo "✓ Built:  dist/ArchiveWiki.app   and   dist/ArchiveWiki.dmg"
+echo "✓ Built:  dist/ArchiveWiki.app   and   dist/$DMG_NAME"
+echo "  Checksum: dist/$DMG_NAME.sha256"
 read -r -p "Copy ArchiveWiki.app to /Applications now? [y/N] " a
 if [ "$a" = "y" ] || [ "$a" = "Y" ]; then
   rm -rf "/Applications/ArchiveWiki.app"

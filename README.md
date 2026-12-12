@@ -9,6 +9,7 @@ wiki works offline; online updates, extension downloads, and email delivery depe
 ## Contents
 
 - [Install and build](#easiest-double-click)
+- [Versioning and releases](#versioning-and-releases)
 - [Dependency integrity](#dependency-integrity)
 - [How it works](#how-it-works)
 - [Access and passwords](#access-and-passwords)
@@ -31,18 +32,30 @@ wiki works offline; online updates, extension downloads, and email delivery depe
 
 ## Easiest: double-click
 Double-click **Build ArchiveWiki.command**. It checks for Apple's command line tools and Rust, offers to install Rust,
-builds `dist/ArchiveWiki.app` and `dist/ArchiveWiki.dmg`, and offers to copy the app to Applications. If macOS prompts
+builds `dist/ArchiveWiki.app` and a versioned DMG with its SHA-256 checksum, and offers to copy the app to Applications. If macOS prompts
 you about opening a trusted download, follow [Apple's Privacy & Security instructions](https://support.apple.com/en-us/102445).
 
 ## Ready-made .dmg without building locally
-Open [Build ArchiveWiki in GitHub Actions](https://github.com/nemcmxciii/archivewiki/actions/workflows/build.yml) and choose a
-successful run for the branch or commit you want. To build a newer commit, choose **Run workflow** and select its branch.
-Download the **ArchiveWiki-macOS-arm64** artifact, extract the ZIP, and open `ArchiveWiki.dmg`. Quit any running copy of
-ArchiveWiki, drag the app to **Applications**, and choose **Replace** if prompted. Open the app from Applications to apply
-any wiki migrations. Existing wiki pages, media, and backups live outside the app bundle.
+For the recommended installer, open [the latest ArchiveWiki release](https://github.com/nemcmxciii/archivewiki/releases/latest)
+and download the versioned Apple silicon DMG (`ArchiveWiki-vX.Y.Z-macOS-arm64.dmg`) and its matching `.sha256` file.
+To verify the download, put both files in the same folder, open Terminal in that folder, and run (replacing the version with
+the exact one you downloaded):
 
-GitHub builds are ad-hoc signed. The run page identifies the exact commit and lists the artifact ZIP's SHA-256 digest.
-If macOS prompts you about a trusted download, follow [Apple's instructions](https://support.apple.com/en-us/102445).
+```bash
+shasum -a 256 -c ArchiveWiki-v0.2.0-macOS-arm64.dmg.sha256
+```
+
+Continue only when the checksum reports `OK`. Quit any running copy of ArchiveWiki, open the DMG, drag the app to
+**Applications**, and choose **Replace** if prompted. Open the app from Applications to apply any wiki migrations.
+Existing wiki pages, media, and backups live outside the app bundle. Make an up-to-date backup before replacing the app.
+
+For development or testing, choose a successful run of [Build ArchiveWiki in GitHub Actions](https://github.com/nemcmxciii/archivewiki/actions/workflows/build.yml),
+download the **ArchiveWiki-vX.Y.Z-macOS-arm64** artifact, and extract the ZIP. The run page identifies the tested commit and
+lists the artifact ZIP's SHA-256 digest; the extracted DMG has its own checksum sidecar. These workflow artifacts expire.
+Permanent GitHub Releases are preferred for installing or retaining a specific published version.
+
+GitHub builds are ad-hoc signed, not Apple Developer ID signed or notarized. If macOS prompts you about a trusted download,
+follow [Apple's instructions](https://support.apple.com/en-us/102445).
 
 ## Build manually (on the Mac)
 Building requires Xcode command line tools, Rust, and Python 3 for verified dependency extraction.
@@ -58,6 +71,31 @@ DokuWiki comes from `vendor/dokuwiki.tar` (release "Mort" 2026-07-14d, requires 
 update the pinned version and checksum and replace that tar (top folder `dokuwiki/`).
 If the tar is absent, the script downloads the release pinned in `dependencies.lock`.
 Dev run: `./scripts/fetch-deps.sh && cargo run --locked`.
+
+## Versioning and releases
+
+ArchiveWiki uses [Semantic Versioning](https://semver.org/) with the package version in `Cargo.toml` as the source of truth.
+The same version is recorded in the macOS bundle's `CFBundleShortVersionString`, used in the installer filename, and must
+match the release tag `vX.Y.Z`. The macOS build number distinguishes successive builds of the same version and CI reruns. In GitHub Actions it is
+`RUN_NUMBER.RUN_ATTEMPT.0`. A local checkout maintains a separate increasing sequence with a nonzero third component.
+The signed Info.plist also records the source Git commit and whether it had uncommitted changes; CI installers require a clean checkout.
+Major, minor, and patch increments represent incompatible changes, compatible features, and fixes respectively; the
+current 0.x line is still under active development. See [CHANGELOG.md](CHANGELOG.md) for release history.
+
+Maintainer release process:
+
+1. Update the package version and Cargo lockfile and add a changelog entry. Submit the changes in a pull request to `main`.
+2. Wait for **ArchiveWiki dependency review**, **ArchiveWiki validation**, and **ArchiveWiki build** to pass, with the branch
+   up to date. Merge the pull request; never bypass the required checks or push directly to `main`.
+3. Fetch the updated `main` and create the matching version tag on its tested commit (for example, `v0.2.0`).
+   Push only that tag. The tag build runs validation again and verifies that the source is on `main` and the tag matches
+   the package version.
+4. Confirm the release workflow succeeded and that GitHub Releases contains the versioned DMG and its SHA-256 checksum.
+   Verify the downloaded DMG, install it, and check the app's version and primary workflows.
+
+GitHub release assets and tags are immutable after publication. If a release needs correction, increment the version and
+publish a new release instead of replacing the existing installer or moving its tag. PHP dependency releases remain
+separate from application releases and do not replace the latest application download.
 
 ## Dependency integrity
 
@@ -303,6 +341,7 @@ From the repository root on a supported Mac with the build tools, Node.js, and P
 ```bash
 bash scripts/fetch-deps.sh
 bash scripts/test-fetch-deps.sh
+bash scripts/test-version.sh
 ./resources/php scripts/test-genealogy.php
 ./resources/php scripts/test-awportfolio.php
 cargo test --locked
