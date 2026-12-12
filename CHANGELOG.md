@@ -3,6 +3,20 @@
 All notable changes to versioned ArchiveWiki releases are documented here. Versions follow [Semantic Versioning](https://semver.org/).
 The project is in active 0.x development; the initial entries summarize earlier untagged development builds.
 
+## [0.3.0] — 2026-12-12
+
+### Added
+
+- Backup Status and Verify Backup menu actions, including guidance for safer off-device copies and recovery drills.
+- Per-file manifests, outer ZIP checksums, software version metadata and preservation of saved recoverable drafts in new backups.
+- Verified staging, coordinated capture with wiki requests, safer archive extraction and interrupted-restore recovery.
+- A dedicated backup and recovery guide, including trusted-source, encryption-at-rest and 3-2-1 recommendations.
+
+### Compatibility
+
+- Older backup ZIPs and snapshots can still be checked and restored; missing checksum evidence is clearly identified.
+- New ZIPs and companion checksum files are kept locally. External encrypted backup storage remains user-managed.
+
 ## [0.2.0] — 2026-12-12
 
 First versioned macOS application release.
@@ -27,3 +41,4 @@ First versioned macOS application release.
 - This release is ad-hoc signed, not Developer ID signed or notarized. Existing local wiki data is stored separately from the application bundle.
 
 [0.2.0]: https://github.com/nemcmxciii/archivewiki/releases/tag/v0.2.0
+[0.3.0]: https://github.com/nemcmxciii/archivewiki/releases/tag/v0.3.0

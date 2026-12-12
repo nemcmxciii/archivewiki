@@ -42,7 +42,7 @@ To verify the download, put both files in the same folder, open Terminal in that
 the exact one you downloaded):
 
 ```bash
-shasum -a 256 -c ArchiveWiki-v0.2.0-macOS-arm64.dmg.sha256
+shasum -a 256 -c ArchiveWiki-v0.3.0-macOS-arm64.dmg.sha256
 ```
 
 Continue only when the checksum reports `OK`. Quit any running copy of ArchiveWiki, open the DMG, drag the app to
@@ -87,7 +87,7 @@ Maintainer release process:
 1. Update the package version and Cargo lockfile and add a changelog entry. Submit the changes in a pull request to `main`.
 2. Wait for **ArchiveWiki dependency review**, **ArchiveWiki validation**, and **ArchiveWiki build** to pass, with the branch
    up to date. Merge the pull request; never bypass the required checks or push directly to `main`.
-3. Fetch the updated `main` and create the matching version tag on its tested commit (for example, `v0.2.0`).
+3. Fetch the updated `main` and create the matching version tag on its tested commit (for example, `v0.3.0`).
    Push only that tag. The tag build runs validation again and verifies that the source is on `main` and the tag matches
    the package version.
 4. Confirm the release workflow succeeded and that GitHub Releases contains the versioned DMG and its SHA-256 checksum.
@@ -189,18 +189,22 @@ See [third-party notices](THIRD_PARTY_NOTICES.md) for sources and licenses. The 
 **Admin → Extension Manager** to inspect your installed extensions.
 
 ## Backups
-- For everyday use, open **File → Back Up & Restore**:
-  - **Back Up Now** saves a copy of the active wiki's pages, media, and settings as a zip in `~/Documents/ArchiveWiki Backups/`. Follow its progress in **File activity**. When it finishes, choose **Show in Finder** to locate the zip or **Dismiss** to clear the result. Additional wikis use a named subfolder there.
-  - **Back Up Automatically (Daily)** is on by default for each wiki. It runs while the app is open and keeps the newest 10 automatic backups per wiki.
-  - **Restore from Backup…** lets you choose a backup zip. **File activity** shows the current step and outcome. Restore checks the file, rejects unsafe paths and
-  symbolic links, names the destination wiki in the confirmation, saves it as a `pre-restore` backup, stages the archive, then replaces `data/`
-  and `conf/` together before restarting the server. If staging or replacement fails, the previous folders are put back.
-  (The data and configuration that were replaced are kept with that wiki's profile until the next restore.)
-- Older automatic backups are removed; manual and safety backups made before updates/restores are never deleted automatically.
-- **Snapshots & Verification (Advanced)** is for checking file integrity with checksums; it is optional for everyday backups. Snapshots can also be restored.
-- Backups are plain zips on your own disk; turn on FileVault if you want them encrypted at rest.
-- Save a page to include its current text in backups and snapshots. Unpublished drafts are held in the wiki's cache, which both exclude.
-
+- Go to **File → Back Up & Restore → Back Up Now** to save a verified ZIP of the active wiki in `~/Documents/ArchiveWiki Backups/`.
+  Follow File activity until **Verified backup saved** appears, then choose **Show in Finder**. Each new backup has a per-file
+  SHA-256 manifest, software-version metadata and a companion ZIP checksum (`.sha256`). Keep the ZIP and checksum together.
+- **Back Up Automatically (Daily)** is enabled by default for each wiki while ArchiveWiki is open. It retains the newest 10
+  automatic backups; pruning occurs only after a new backup passes verification. Manual and safety backups are never automatically deleted.
+- **Backup Status…** shows daily backup status and the last recorded verified backup or failed attempt. **Verify Backup…** checks
+  an existing archive without changing the wiki. Legacy ZIPs without checksums are still accepted if structurally valid, but the
+  verification report distinguishes an intact package from independently checksum-verified content.
+- **Restore from Backup…** verifies the selected archive, saves and verifies a safety copy of the current wiki, stages the archived
+  files, and replaces its data and configuration before restarting. Interrupted or failed installs recover the previous folders. To
+  test recovery without replacing your working archive, import a verified backup as a separate named wiki.
+- New archives preserve saved recoverable drafts and their indexes, in addition to pages, revisions, media and settings. Regenerable
+  caches, temporary files and locks are excluded. Unsaved text still in the editor cannot be captured. Keep any custom plugins and
+  templates separately if you need them on another installation.
+- Backups are private local files, not encrypted ZIPs. Use FileVault on your Mac and a separate encrypted backup destination.
+  See the [backup and recovery guide](docs/BACKUP_AND_RECOVERY.md) for step-by-step verification, restoration drills and 3-2-1 preservation.
 ## App lock (optional)
 File → **Require Touch ID or Password** turns it on (it tests the prompt first, so you can't lock yourself out). When on:
 - the window stays hidden at launch until macOS confirms you (Touch ID, Apple Watch, or your login password);
@@ -210,21 +214,19 @@ File → **Require Touch ID or Password** turns it on (it tests the prompt first
 - Cancelling the prompt offers **Try Again** or **Quit**. If macOS authentication is unavailable, **Quit** is the default and you can explicitly choose **Open Anyway** to open the wiki.
 
 What it does **not** do: it doesn't encrypt anything. The wiki's files stay readable to anyone who can read your user account's files
-(turn on FileVault for that), and backups are plain zips. It keeps people out of the *window*, e.g. when you step away.
+(turn on FileVault for that), and backups are unencrypted zips. It keeps people out of the *window*, e.g. when you step away.
 The prompt comes from a small helper (`helper/auth.swift`) built into the app by `scripts/bundle.sh`.
 
 ## Snapshots (integrity checking)
-**File → Back Up & Restore → Snapshots & Verification (Advanced) → Create Archive Snapshot…** saves `~/Documents/ArchiveWiki Snapshots/ArchiveWiki-snapshot-<time>.zip` for the default wiki, or a named subfolder for another wiki: its `data/` and `conf/`
-(pages, older revisions, media, settings; no caches), plus `MANIFEST.sha256` (a SHA-256 for every file) and `SNAPSHOT.txt`
-(when, app/DokuWiki/PHP versions, file count). The zip's own checksum is saved beside it as `<name>.zip.sha256`.
-**Verify Snapshot…** in the same submenu safely stages a snapshot and recomputes every hash, reporting changed, missing or unexpected files. If the adjacent `.sha256` file is missing, the result explains that the check only covered the files inside the zip. An unreadable or malformed checksum file is reported as an error.
-You can also verify with no ArchiveWiki at all: unzip, then run `shasum -a 256 -c MANIFEST.sha256` inside the folder.
-A snapshot is also a valid backup: *Restore from Backup…* accepts it.
+**File → Back Up & Restore → Snapshots & Verification (Advanced) → Create Archive Snapshot…** saves an intentional archival
+checkpoint in `~/Documents/ArchiveWiki Snapshots/` (named subfolders for additional wikis). Snapshots use the same verified format
+as routine backups: wiki data and configuration, recoverable drafts, `MANIFEST.sha256`, software-version `SNAPSHOT.txt`, and
+a separate ZIP checksum. They are not automatically rotated. **Verify Snapshot…** safely checks an archive; snapshots can also
+be imported or restored through the backup workflow.
 
-What this proves, and what it doesn't: it detects accidental damage and any later change to the files, *if you trust the checksums*.
-The manifest travels inside the zip, so someone who could rewrite both the files and the manifest could fake a clean result. For real
-tamper-evidence, keep a copy of the zip's `.sha256` file (or its one-line hash) somewhere separate, such as a printout, an email to yourself,
-or another drive. Snapshots are plain, unencrypted zips.
+The checksums detect accidental corruption and changes when the stored digests are trusted. The manifest travels inside the
+ZIP, so keep the ZIP's checksum or its hash independently for stronger tamper evidence. A checksum is not a digital signature.
+See the [backup and recovery guide](docs/BACKUP_AND_RECOVERY.md) for verification on another computer and encrypted off-device copies.
 
 ## Private local address
 The wiki server only listens on 127.0.0.1, and each launch generates a random secret. The app window presents it once and
@@ -347,6 +349,7 @@ bash scripts/test-version.sh
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 bash scripts/test-router.sh
+bash scripts/test-preservation-lock.sh
 bash scripts/test-drafts.sh
 bash scripts/test-note-filing.sh
 node --test scripts/test-editor-drafts.cjs
@@ -367,7 +370,19 @@ bash scripts/bundle.sh
 survive a server relaunch and can be resumed, compared, saved, or discarded. `scripts/test-note-filing.sh` checks moves, links, and name collisions. `scripts/test-editor-drafts.cjs` checks the editor's draft
 behavior. `scripts/test-bible-references.cjs` covers passage lookup. The catalog and layout checks verify the bundled books,
 chapters, and reading metadata. The Quick Note and search tests cover formatting, keyboard navigation, and delayed search responses. The Bible study tests cover drafts, links, and chapter formatting. The build workflow runs these checks
-before packaging. Rebuild and install the app to apply changes to the embedded router, reader, or starter pages.
+before packaging. Backup creation, checksum verification, and transactional recovery also have Rust regression tests;
+`scripts/test-preservation-lock.sh` checks backup coordination with active PHP requests. Rebuild and install the app to apply changes to the embedded router, reader, or starter pages.
+
+For an optional file-level recovery drill with your own trusted archive, run (from a supported development checkout):
+
+```bash
+ARCHIVEWIKI_DRILL_ZIP="/path/to/your/backup.zip" cargo test --locked trusted_local_backup_restore_drill -- --ignored --nocapture
+```
+
+The drill restores into private, disposable folders, compares all restored files with the staged archive, and confirms prior test data
+and configuration were retained. It does not open the live wiki or execute archived PHP configuration. Add
+`ARCHIVEWIKI_DRILL_REQUIRE_CHECKSUMS=1` to require both a matching companion checksum and a valid internal manifest.
+For a full interactive recovery drill, follow the [backup guide](docs/BACKUP_AND_RECOVERY.md) and import into a separately named wiki.
 
 For a release check, use a disposable wiki. Resume a formatted Quick Note after quitting, add a link to another page, then save, file, and reopen the note. Find the note by title at 200% zoom. Follow a backup from its first message to the file in Finder. Check these tasks using the keyboard, VoiceOver, and Voice Control. Test that errors explain what to do next.
 

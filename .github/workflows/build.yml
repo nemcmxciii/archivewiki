@@ -70,7 +70,7 @@ jobs:
           node --test scripts/test-bible-references.cjs scripts/test-bible-study.cjs scripts/test-bible-note-links.cjs
           node --test scripts/test-bible-reading.cjs scripts/test-bible-translation-notes.cjs
       - name: Check formatting
-        run: rustfmt --edition 2021 --check src/archive.rs src/snapshot.rs src/file_activity.rs
+        run: rustfmt --edition 2021 --check src/archive.rs src/snapshot.rs src/preservation.rs src/file_activity.rs
       - name: Run Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
 
@@ -107,6 +107,8 @@ jobs:
         run: ./resources/php scripts/test-awportfolio.php
       - name: Test loopback router
         run: bash scripts/test-router.sh
+      - name: Test backup capture request coordination
+        run: bash scripts/test-preservation-lock.sh
       - name: Test draft recovery
         run: bash scripts/test-drafts.sh
       - name: Test filing Quick Notes
