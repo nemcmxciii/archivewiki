@@ -62,7 +62,8 @@ Dev run: `./scripts/fetch-deps.sh && cargo run --locked`.
 ## Dependency integrity
 
 `dependencies.lock` pins the build-time DokuWiki and PHP versions and their GitHub
-Release SHA-256 digests. The vendored DokuWiki tar has its own checksum in
+Release SHA-256 digests. The current bundled versions are PHP 8.3.37 and DokuWiki 2026-07-14d.
+The vendored DokuWiki tar has its own checksum in
 `dependencies.sha256`. Every build verifies the source archives against the expected checksums and
 recreates `resources/php` and `resources/dokuwiki` from the verified contents. Cached source archives
 under `build/` can be used offline when their checksums match. Existing extracted resources are regenerated.
