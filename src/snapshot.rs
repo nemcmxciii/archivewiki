@@ -1,35 +1,56 @@
-//! Checksum manifests for archive snapshots. Pure std + sha2, so it can be tested anywhere.
-//! The manifest uses the same format as `shasum -a 256` / `sha256sum` ("<hex>  <path>"), so a snapshot can be
-//! verified without ArchiveWiki:  cd <unzipped snapshot> && shasum -a 256 -c MANIFEST.sha256
+//! SHA-256 manifests for ArchiveWiki backups and snapshots.
+//! The manifest uses the standard `<hex>  <relative path>` checksum format.
+//! To verify a manifest independently: `shasum -a 256 -c MANIFEST.sha256`.
 
 use anyhow::{Context, Result};
+use icu_normalizer::ComposingNormalizer;
 use sha2::{Digest, Sha256};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::{
     collections::BTreeMap,
-    fs, io,
-    path::{Component, Path, PathBuf},
+    fs,
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
 };
 
 pub const MANIFEST: &str = "MANIFEST.sha256";
+pub const METADATA: &str = "SNAPSHOT.txt";
 pub const TOP_DIRS: [&str; 2] = ["data", "conf"];
 
+// Open the exact regular file, not a final-component symlink or a device/FIFO.
+// Parent directories of staged content are independently inspected by collect_tree.
+fn open_regular(p: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    if !fs::symlink_metadata(p)?.file_type().is_file() {
+        return Err(invalid_data(format!("not a regular file: {}", p.display())));
+    }
+    let file = options.open(p)?;
+    if !file.metadata()?.file_type().is_file() {
+        return Err(invalid_data(format!("not a regular file: {}", p.display())));
+    }
+    Ok(file)
+}
+
 pub fn sha256_file(p: &Path) -> Result<String> {
-    let mut f = fs::File::open(p).with_context(|| format!("opening {}", p.display()))?;
+    let mut f = open_regular(p).with_context(|| format!("opening {}", p.display()))?;
     let mut h = Sha256::new();
-    io::copy(&mut f, &mut h)?;
+    io::copy(&mut f, &mut h).with_context(|| format!("hashing {}", p.display()))?;
     Ok(format!("{:x}", h.finalize()))
 }
 
 fn normalized_sha256(expected: &str) -> Result<String> {
-    let expected = expected.trim().to_ascii_lowercase();
     if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
         anyhow::bail!("expected SHA-256 must contain exactly 64 hexadecimal characters");
     }
-    Ok(expected)
+    Ok(expected.to_ascii_lowercase())
 }
 
 pub fn verify_sha256(p: &Path, expected: &str) -> Result<()> {
-    let expected = normalized_sha256(expected)?;
+    let expected = normalized_sha256(expected.trim())?;
     let got = sha256_file(p)?;
     if got != expected {
         anyhow::bail!("SHA-256 mismatch: expected {expected}, got {got}");
@@ -38,78 +59,247 @@ pub fn verify_sha256(p: &Path, expected: &str) -> Result<()> {
 }
 
 /// Compare an archive to its adjacent .sha256 file, when that file exists.
+/// New sidecars bind the checksum to the exact archive basename; a single bare
+/// hash is accepted for legacy snapshots. Extra records and links are rejected.
 pub fn verify_archive_checksum(archive: &Path) -> Result<Option<bool>> {
+    if !fs::symlink_metadata(archive)?.file_type().is_file() {
+        anyhow::bail!("The archive must be a regular file");
+    }
     let mut sidecar = archive.as_os_str().to_owned();
     sidecar.push(".sha256");
-    let text = match fs::read_to_string(sidecar) {
-        Ok(text) => text,
+    let sidecar = PathBuf::from(sidecar);
+    match fs::symlink_metadata(&sidecar) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => {
-            return Err(error).context("The .sha256 file beside the zip could not be read")
+        Err(error) => return Err(error).context("Checking the .sha256 file beside the zip"),
+        Ok(meta) if !meta.file_type().is_file() => {
+            anyhow::bail!("The .sha256 file beside the zip must be a regular file")
         }
+        Ok(_) => {}
+    }
+    let mut text = String::new();
+    // A single ordinary checksum line and basename fit comfortably in this limit.
+    open_regular(&sidecar)?
+        .take(4097)
+        .read_to_string(&mut text)
+        .context("Reading the .sha256 file beside the zip")?;
+    if text.len() > 4096 {
+        anyhow::bail!("The .sha256 file beside the zip is too large");
+    }
+    let mut lines = text.lines();
+    let line = lines
+        .next()
+        .context("The .sha256 file beside the zip is empty")?;
+    if lines.next().is_some() {
+        anyhow::bail!("The .sha256 file beside the zip must contain exactly one checksum");
+    }
+    let hash = if line.len() == 64 {
+        line
+    } else {
+        let (hash, suffix) = line
+            .get(..64)
+            .zip(line.get(64..))
+            .context("The .sha256 file beside the zip is not a valid checksum record")?;
+        let filename = archive
+            .file_name()
+            .and_then(|name| name.to_str())
+            .context("The archive has no UTF-8 filename")?;
+        if suffix != format!("  {filename}") && suffix != format!(" *{filename}") {
+            anyhow::bail!("The .sha256 file does not name this exact zip file ({filename})");
+        }
+        hash
     };
-    let expected = normalized_sha256(text.split_whitespace().next().unwrap_or_default())
+    let expected = normalized_sha256(hash)
         .context("The .sha256 file beside the zip does not contain a valid checksum")?;
     Ok(Some(sha256_file(archive)? == expected))
 }
 
-fn walk(root: &Path, rel: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
-    for e in fs::read_dir(root.join(rel))? {
-        let e = e?;
-        let r = rel.join(e.file_name());
-        let ft = e.file_type()?; // does not follow symlinks, so links can be rejected safely
-        if ft.is_dir() {
-            walk(root, &r, out)?;
-        } else if ft.is_file() {
-            out.push(r);
-        } else if ft.is_symlink() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("snapshot contains a symbolic link: {}", r.display()),
-            ));
+fn invalid_data(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.into())
+}
+
+/// Portable, conservative collision key: fold case and canonical Unicode spellings
+/// without changing any stored path. APFS can alias different spellings on lookup;
+/// all subsequent checks still compare exact names from the actual staged tree.
+pub(crate) fn path_alias_key(path: &str) -> String {
+    let folded = path.to_uppercase().to_lowercase();
+    ComposingNormalizer::new_nfc()
+        .normalize(&folded)
+        .into_owned()
+}
+
+/// Bound alias-prefix expansion and tree traversal for malformed archives.
+/// These generous limits exceed normal macOS wiki paths but avoid unbounded
+/// quadratic work from hostile paths in a manifest or ZIP central directory.
+pub(crate) fn check_path_bounds(path: &str) -> bool {
+    path.len() <= 4096 && path.split('/').count() <= 128
+}
+
+fn validate_payload_path(path: &str) -> io::Result<()> {
+    if !check_path_bounds(path) {
+        return Err(invalid_data("archive path is too long or deeply nested"));
+    }
+    let mut parts = path.split('/');
+    let top = parts.next().unwrap_or_default();
+    if !TOP_DIRS.contains(&top) || !path.contains('/') {
+        return Err(invalid_data(format!("unsafe payload path: {path:?}")));
+    }
+    if parts.any(|part| {
+        part.is_empty()
+            || part == "."
+            || part == ".."
+            || part
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '\\' | '*' | '?' | '[' | ']'))
+    }) {
+        return Err(invalid_data(format!("unsafe payload path: {path:?}")));
+    }
+    Ok(())
+}
+
+// Each prefix counts too: data/People/jane and data/people/tom must not be
+// allowed merely because their full filenames differ.
+fn record_aliases(path: &str, aliases: &mut BTreeMap<String, String>) -> io::Result<()> {
+    let mut prefix = String::new();
+    for component in path.split('/') {
+        if !prefix.is_empty() {
+            prefix.push('/');
+        }
+        prefix.push_str(component);
+        let key = path_alias_key(&prefix);
+        if let Some(previous) = aliases.get(&key) {
+            if previous != &prefix {
+                return Err(invalid_data(format!(
+                    "ambiguous path spellings: {previous:?} and {prefix:?}"
+                )));
+            }
+        } else {
+            aliases.insert(key, prefix.clone());
         }
     }
     Ok(())
 }
 
-/// All regular files under root/data and root/conf, relative to root, sorted.
-pub fn list_files(root: &Path) -> io::Result<Vec<PathBuf>> {
-    let mut files = Vec::new();
-    for top in TOP_DIRS {
-        let path = root.join(top);
-        match fs::symlink_metadata(&path) {
-            Ok(meta) if meta.file_type().is_dir() => {
-                walk(root, Path::new(top), &mut files)?;
-            }
-            Ok(meta) if meta.file_type().is_symlink() => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("snapshot contains a symbolic link: {}", path.display()),
-                ));
-            }
-            Ok(_) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
+#[derive(Default)]
+struct Tree {
+    payload: BTreeMap<String, PathBuf>,
+    metadata: Option<PathBuf>,
+    manifest: Option<PathBuf>,
+}
+
+fn entry_name(entry: &fs::DirEntry) -> io::Result<String> {
+    entry
+        .file_name()
+        .into_string()
+        .map_err(|_| invalid_data("archive contains a filename that is not valid UTF-8"))
+}
+
+fn walk(
+    root: &Path,
+    rel: &str,
+    files: &mut BTreeMap<String, PathBuf>,
+    aliases: &mut BTreeMap<String, String>,
+) -> io::Result<()> {
+    for entry in fs::read_dir(root.join(rel))? {
+        let entry = entry?;
+        let path = format!("{rel}/{}", entry_name(&entry)?);
+        validate_payload_path(&path)?;
+        record_aliases(&path, aliases)?;
+        let ty = entry.file_type()?; // does not follow symlinks
+        if ty.is_dir() {
+            walk(root, &path, files, aliases)?;
+        } else if ty.is_file() {
+            files.insert(path.clone(), root.join(&path));
+        } else {
+            return Err(invalid_data(format!(
+                "archive contains a non-regular entry: {path:?}"
+            )));
         }
     }
-    files.sort();
-    Ok(files)
+    Ok(())
 }
 
-fn rel_str(p: &Path) -> String {
-    p.to_string_lossy().replace('\\', "/")
-}
-
-/// Hash every file under data/ and conf/ and write root/MANIFEST.sha256. Returns the number of files.
-pub fn write_manifest(root: &Path) -> Result<usize> {
-    let files = list_files(root)?;
-    let mut text = String::new();
-    for f in &files {
-        let h = sha256_file(&root.join(f))?;
-        text.push_str(&format!("{h}  {}\n", rel_str(f)));
+fn collect_tree(root: &Path) -> io::Result<Tree> {
+    if !fs::symlink_metadata(root)?.file_type().is_dir() {
+        return Err(invalid_data(
+            "archive staging root must be a real directory",
+        ));
     }
-    fs::write(root.join(MANIFEST), text)?;
-    Ok(files.len())
+    let mut tree = Tree::default();
+    let mut aliases = BTreeMap::new();
+    let mut present = [false; TOP_DIRS.len()];
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let name = entry_name(&entry)?;
+        let ty = entry.file_type()?;
+        if let Some(index) = TOP_DIRS.iter().position(|top| *top == name) {
+            if !ty.is_dir() {
+                return Err(invalid_data(format!(
+                    "archive {name} must be a real directory"
+                )));
+            }
+            present[index] = true;
+            record_aliases(&name, &mut aliases)?;
+            walk(root, &name, &mut tree.payload, &mut aliases)?;
+        } else if name == MANIFEST || name == METADATA {
+            if !ty.is_file() {
+                return Err(invalid_data(format!(
+                    "archive {name} must be a regular file"
+                )));
+            }
+            if name == MANIFEST {
+                tree.manifest = Some(entry.path());
+            } else {
+                tree.metadata = Some(entry.path());
+            }
+        } else {
+            return Err(invalid_data(format!(
+                "unexpected top-level archive entry: {name:?}"
+            )));
+        }
+    }
+    for (top, exists) in TOP_DIRS.into_iter().zip(present) {
+        if !exists {
+            return Err(invalid_data(format!(
+                "archive is missing the {top} directory"
+            )));
+        }
+    }
+    Ok(tree)
+}
+
+/// All regular files beneath the exact data and conf roots, sorted and relative
+/// to root. SNAPSHOT.txt, when present, must be regular but is not payload.
+pub fn list_files(root: &Path) -> io::Result<Vec<PathBuf>> {
+    Ok(collect_tree(root)?
+        .payload
+        .into_keys()
+        .map(PathBuf::from)
+        .collect())
+}
+
+/// Write SHA-256 records for all payload files and SNAPSHOT.txt if present.
+/// Return the number of payload files (compatible with earlier snapshot counts).
+pub fn write_manifest(root: &Path) -> Result<usize> {
+    let tree = collect_tree(root)?;
+    if tree.manifest.is_some() {
+        anyhow::bail!("refusing to overwrite an existing {MANIFEST}");
+    }
+    let count = tree.payload.len();
+    let mut files = tree.payload;
+    if let Some(metadata) = tree.metadata {
+        files.insert(METADATA.to_string(), metadata);
+    }
+    let mut text = String::new();
+    for (relative, actual) in files {
+        let hash = sha256_file(&actual)?;
+        text.push_str(&format!("{hash}  {relative}\n"));
+    }
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(root.join(MANIFEST))?
+        .write_all(text.as_bytes())?;
+    Ok(count)
 }
 
 #[derive(Debug, Default)]
@@ -118,6 +308,8 @@ pub struct Verification {
     pub changed: Vec<String>,
     pub missing: Vec<String>,
     pub extra: Vec<String>,
+    /// Older snapshots wrote SNAPSHOT.txt after the manifest, leaving it out.
+    pub metadata_unchecked: bool,
 }
 
 impl Verification {
@@ -126,66 +318,165 @@ impl Verification {
     }
 }
 
-/// Recompute every hash under root and compare with root/MANIFEST.sha256.
-pub fn verify_tree(root: &Path) -> Result<Verification> {
-    let manifest = root.join(MANIFEST);
-    let metadata = fs::symlink_metadata(&manifest).context("this folder has no MANIFEST.sha256")?;
-    if !metadata.file_type().is_file() {
-        anyhow::bail!("MANIFEST.sha256 must be a regular file");
-    }
-    let text = fs::read_to_string(&manifest).context("reading MANIFEST.sha256")?;
-    let mut expected: BTreeMap<String, String> = BTreeMap::new();
+fn manifest_entries(text: &str) -> Result<BTreeMap<String, String>> {
+    let mut expected = BTreeMap::new();
+    let mut aliases = BTreeMap::new();
     for line in text.lines() {
         let (hash, path) = line
             .split_once("  ")
             .context("invalid entry in MANIFEST.sha256")?;
-        if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
-            anyhow::bail!("invalid SHA-256 value in MANIFEST.sha256");
+        let hash = normalized_sha256(hash).context("invalid SHA-256 value in MANIFEST.sha256")?;
+        if path != METADATA {
+            validate_payload_path(path).context("invalid path in MANIFEST.sha256")?;
         }
-        let rel = Path::new(path);
-        let mut components = rel.components();
-        let top = components.next();
-        if !matches!(top, Some(Component::Normal(c)) if c == "data" || c == "conf")
-            || components.clone().next().is_none()
-            || components.any(|c| !matches!(c, Component::Normal(_)))
-            || path.contains('\\')
-        {
-            anyhow::bail!("unsafe path in MANIFEST.sha256: {path}");
-        }
-        if expected
-            .insert(path.to_string(), hash.to_ascii_lowercase())
-            .is_some()
-        {
-            anyhow::bail!("duplicate path in MANIFEST.sha256: {path}");
+        record_aliases(path, &mut aliases).context("ambiguous paths in MANIFEST.sha256")?;
+        if expected.insert(path.to_string(), hash).is_some() {
+            anyhow::bail!("duplicate path in MANIFEST.sha256: {path:?}");
         }
     }
-    let mut v = Verification::default();
-    for (path, want) in &expected {
-        let p = root.join(path);
-        let metadata = match fs::symlink_metadata(&p) {
-            Ok(meta) => meta,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                v.missing.push(path.clone());
-                continue;
+    for path in expected.keys() {
+        let mut prefix = path.as_str();
+        while let Some((parent, _)) = prefix.rsplit_once('/') {
+            if expected.contains_key(parent) {
+                anyhow::bail!("file is also a directory in MANIFEST.sha256: {parent:?}");
             }
-            Err(e) => return Err(e).with_context(|| format!("checking {}", p.display())),
+            prefix = parent;
+        }
+    }
+    Ok(expected)
+}
+
+fn verify_manifest(tree: &Tree) -> Result<Verification> {
+    let manifest = tree
+        .manifest
+        .as_ref()
+        .context("this folder has no MANIFEST.sha256")?;
+    let mut text = String::new();
+    open_regular(manifest)?
+        .read_to_string(&mut text)
+        .context("reading MANIFEST.sha256")?;
+    let expected = manifest_entries(&text)?;
+    let mut v = Verification::default();
+    // Match literal names against the scanned regular-file tree first. Never open
+    // a path supplied by the untrusted manifest, even if the filesystem accepts it.
+    for (path, want) in &expected {
+        let actual = if path == METADATA {
+            tree.metadata.as_ref()
+        } else {
+            tree.payload.get(path)
         };
-        if !metadata.file_type().is_file() {
+        let Some(actual) = actual else {
             v.missing.push(path.clone());
             continue;
-        }
+        };
         v.checked += 1;
-        if &sha256_file(&p)? != want {
+        if &sha256_file(actual)? != want {
             v.changed.push(path.clone());
         }
     }
-    for f in list_files(root)? {
-        let s = rel_str(&f);
-        if !expected.contains_key(&s) {
-            v.extra.push(s);
+    for path in tree.payload.keys() {
+        if !expected.contains_key(path) {
+            v.extra.push(path.clone());
         }
     }
+    v.metadata_unchecked = tree.metadata.is_some() && !expected.contains_key(METADATA);
     Ok(v)
+}
+
+/// Compare the already-staged regular-file tree with MANIFEST.sha256.
+pub fn verify_tree(root: &Path) -> Result<Verification> {
+    verify_manifest(&collect_tree(root)?)
+}
+
+/// Verification of both layers. A legacy archive without checksums can be safely
+/// unpacked but cannot prove original fixity; this is distinct from a mismatch.
+#[derive(Debug)]
+pub struct ArchiveVerification {
+    pub archive_checksum: Option<bool>,
+    pub manifest: Option<Verification>,
+    pub files: usize,
+}
+
+impl ArchiveVerification {
+    pub fn ok(&self) -> bool {
+        self.archive_checksum != Some(false) && self.manifest.as_ref().is_none_or(Verification::ok)
+    }
+
+    pub fn has_recorded_checksums(&self) -> bool {
+        self.archive_checksum.is_some() || self.manifest.is_some()
+    }
+
+    pub fn report(&self) -> String {
+        let mut report = match self.archive_checksum {
+            Some(true) => String::from("The zip file matches its saved checksum.\n"),
+            Some(false) => String::from("This zip does not match its saved checksum. It may have been changed or damaged.\n"),
+            None => String::from("No .sha256 file was found beside the zip; the whole zip could not be compared with a saved checksum.\n"),
+        };
+        report.push_str(&format!(
+            "{} wiki files could be safely unpacked.\n",
+            self.files
+        ));
+        if let Some(v) = &self.manifest {
+            report.push_str(&format!(
+                "{} files checked against MANIFEST.sha256.\n",
+                v.checked
+            ));
+            if v.ok() {
+                report.push_str("Every listed file matches its checksum, and there are no unexpected wiki files.\n");
+            }
+            if v.metadata_unchecked {
+                report.push_str("SNAPSHOT.txt is not listed in this legacy manifest.");
+                if self.archive_checksum == Some(true) {
+                    report.push_str(" The matching whole-zip checksum still covers it.\n");
+                } else {
+                    report.push_str(" Its original contents could not be verified.\n");
+                }
+            }
+            for (label, paths) in [
+                ("Changed", &v.changed),
+                ("Missing", &v.missing),
+                ("Unexpected extra", &v.extra),
+            ] {
+                if !paths.is_empty() {
+                    report.push_str(&format!("\n{label} ({}):\n", paths.len()));
+                    for path in paths.iter().take(8) {
+                        report.push_str(&format!("  {path}\n"));
+                    }
+                    if paths.len() > 8 {
+                        report.push_str(&format!("  …and {} more\n", paths.len() - 8));
+                    }
+                }
+            }
+        } else {
+            report.push_str(
+                "No MANIFEST.sha256 was found; individual file checksums were not available.\n",
+            );
+        }
+        if !self.has_recorded_checksums() {
+            report.push_str("This archive has no recorded checksums. Its structure could be checked, but its original contents cannot be verified.\n");
+        }
+        report
+    }
+}
+
+/// Verify a safely unpacked archive after checking its optional sidecar against the
+/// zip. Missing integrity metadata is reported separately for legacy backups;
+/// present-but-invalid metadata, unsafe entries and checksum mismatches never pass.
+pub fn verify_staged_archive(
+    root: &Path,
+    archive_checksum: Option<bool>,
+) -> Result<ArchiveVerification> {
+    let tree = collect_tree(root)?;
+    let manifest = if tree.manifest.is_some() {
+        Some(verify_manifest(&tree)?)
+    } else {
+        None
+    };
+    Ok(ArchiveVerification {
+        archive_checksum,
+        manifest,
+        files: tree.payload.len(),
+    })
 }
 
 #[cfg(test)]
@@ -281,6 +572,200 @@ mod tests {
         assert_eq!(verify_archive_checksum(&archive).unwrap(), Some(true));
         fs::write(&archive, b"damaged archive").unwrap();
         assert_eq!(verify_archive_checksum(&archive).unwrap(), Some(false));
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn checksum_sidecar_binds_exact_filename_and_rejects_other_records() {
+        let d = temp("checksum-binding");
+        let archive = d.join("my archive.zip");
+        let sidecar = d.join("my archive.zip.sha256");
+        fs::write(&archive, b"archive").unwrap();
+        let hash = sha256_file(&archive).unwrap();
+        for valid in [format!("{hash}\n"), format!("{hash} *my archive.zip\n")] {
+            fs::write(&sidecar, valid).unwrap();
+            assert_eq!(verify_archive_checksum(&archive).unwrap(), Some(true));
+        }
+        for invalid in [
+            format!("{hash}  other.zip\n"),
+            format!("{hash}  My archive.zip\n"),
+            format!("{hash}  ./my archive.zip\n"),
+            format!("{hash} my archive.zip\n"),
+            format!("{hash}  my archive.zip\n{hash}  other.zip\n"),
+            format!("{hash}\n\n"),
+        ] {
+            fs::write(&sidecar, invalid).unwrap();
+            assert!(verify_archive_checksum(&archive).is_err());
+        }
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn rejects_noncanonical_manifest_paths_and_aliases() {
+        let hash = "a".repeat(64);
+        for path in [
+            "data/../conf/local.php",
+            "data/./x",
+            "data//x",
+            "data/x/",
+            "/data/x",
+            "data",
+            "Data/x",
+            "other/x",
+            "data/x\\y",
+            "data/x[1]",
+            "data/x?",
+            "data/x*",
+            "data/x\t",
+            "snapshot.txt",
+            "SNAPSHOT.txt/x",
+            MANIFEST,
+        ] {
+            let entry = format!("{hash}  {path}\n");
+            assert!(manifest_entries(&entry).is_err(), "accepted {path:?}");
+        }
+
+        for (left, right) in [
+            ("data/a", "data/a"),
+            ("data/A", "data/a"),
+            ("data/People/a", "data/people/b"),
+            ("data/café/a", "data/cafe\u{301}/b"),
+            ("data/straße", "data/STRASSE"),
+            ("data/file", "data/file/child"),
+        ] {
+            let entries = format!("{hash}  {left}\n{hash}  {right}\n");
+            assert!(
+                manifest_entries(&entries).is_err(),
+                "accepted {left:?} and {right:?}"
+            );
+        }
+        for path in [
+            format!("data/{}", "x".repeat(4096)),
+            format!("data/{}x", "a/".repeat(128)),
+        ] {
+            assert!(manifest_entries(&format!("{hash}  {path}\n")).is_err());
+        }
+    }
+
+    #[test]
+    fn exact_path_names_are_compared_before_finding_file_content() {
+        let d = temp("exact-paths");
+        sample(&d);
+        write_manifest(&d).unwrap();
+        let manifest_path = d.join(MANIFEST);
+        let text = fs::read_to_string(&manifest_path).unwrap();
+        fs::write(
+            &manifest_path,
+            text.replace("data/pages/start.txt", "data/pages/START.txt"),
+        )
+        .unwrap();
+        let v = verify_tree(&d).unwrap();
+        assert!(!v.ok());
+        assert_eq!(v.missing, vec!["data/pages/START.txt"]);
+        assert_eq!(v.extra, vec!["data/pages/start.txt"]);
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn manifest_covers_new_metadata_but_accepts_legacy_metadata() {
+        let d = temp("new-metadata");
+        sample(&d);
+        fs::write(d.join(METADATA), "Metadata for this snapshot\n").unwrap();
+        assert_eq!(write_manifest(&d).unwrap(), 4);
+        let v = verify_tree(&d).unwrap();
+        assert_eq!(v.checked, 5);
+        assert!(v.ok());
+        assert!(!v.metadata_unchecked);
+        fs::write(d.join(METADATA), "changed metadata").unwrap();
+        let v = verify_staged_archive(&d, None).unwrap();
+        assert!(!v.ok());
+        assert!(v.report().contains("Changed (1):\n  SNAPSHOT.txt"));
+        fs::remove_dir_all(&d).unwrap();
+
+        let legacy = temp("legacy-metadata");
+        sample(&legacy);
+        write_manifest(&legacy).unwrap();
+        fs::write(legacy.join(METADATA), "old metadata").unwrap();
+        let v = verify_staged_archive(&legacy, None).unwrap();
+        assert!(v.ok());
+        assert!(v.has_recorded_checksums());
+        assert!(v.manifest.as_ref().unwrap().metadata_unchecked);
+        assert!(v
+            .report()
+            .contains("Its original contents could not be verified"));
+        let v = verify_staged_archive(&legacy, Some(true)).unwrap();
+        assert!(v.report().contains("whole-zip checksum still covers it"));
+        fs::remove_dir_all(legacy).unwrap();
+    }
+
+    #[test]
+    fn reports_structurally_valid_legacy_archive_without_claiming_fixity() {
+        let d = temp("legacy-archive");
+        sample(&d);
+        let v = verify_staged_archive(&d, None).unwrap();
+        assert!(v.ok());
+        assert!(!v.has_recorded_checksums());
+        assert_eq!(v.files, 4);
+        assert!(v.report().contains("original contents cannot be verified"));
+        let v = verify_staged_archive(&d, Some(false)).unwrap();
+        assert!(!v.ok());
+        assert!(v.report().contains("does not match its saved checksum"));
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlinked_ancestors_metadata_and_sidecar() {
+        use std::os::unix::fs::symlink;
+        let d = temp("unsafe-links");
+        let stage = d.join("stage");
+        fs::create_dir_all(&stage).unwrap();
+        sample(&stage);
+        write_manifest(&stage).unwrap();
+        fs::rename(stage.join("data/pages"), d.join("outside")).unwrap();
+        symlink(d.join("outside"), stage.join("data/pages")).unwrap();
+        assert!(verify_staged_archive(&stage, None).is_err());
+        fs::remove_file(stage.join("data/pages")).unwrap();
+        fs::rename(d.join("outside"), stage.join("data/pages")).unwrap();
+        symlink(stage.join("data/pages/start.txt"), stage.join(METADATA)).unwrap();
+        assert!(verify_tree(&stage).is_err());
+        fs::remove_file(stage.join(METADATA)).unwrap();
+        fs::rename(stage.join(MANIFEST), d.join("external-manifest")).unwrap();
+        symlink(d.join("external-manifest"), stage.join(MANIFEST)).unwrap();
+        assert!(verify_tree(&stage).is_err());
+        let archive = d.join("archive.zip");
+        fs::write(&archive, "archive").unwrap();
+        symlink(d.join("nonexistent"), d.join("archive.zip.sha256")).unwrap();
+        assert!(verify_archive_checksum(&archive).is_err());
+        symlink(&archive, d.join("alias.zip")).unwrap();
+        assert!(verify_archive_checksum(&d.join("alias.zip")).is_err());
+        assert!(sha256_file(&d.join("alias.zip")).is_err());
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_nonregular_payload_without_opening_fifo() {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+        let d = temp("nonregular");
+        sample(&d);
+        let fifo = d.join("data/fifo");
+        let path = CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+        assert!(list_files(&d).is_err());
+        assert!(write_manifest(&d).is_err());
+        assert!(sha256_file(&fifo).is_err());
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn requires_exact_wiki_roots_and_rejects_unknown_root_entries() {
+        let d = temp("wrong-roots");
+        fs::create_dir_all(d.join("data")).unwrap();
+        assert!(write_manifest(&d).is_err());
+        fs::create_dir_all(d.join("conf")).unwrap();
+        fs::write(d.join("unrecognized.txt"), "x").unwrap();
+        assert!(verify_staged_archive(&d, None).is_err());
         fs::remove_dir_all(d).unwrap();
     }
 }

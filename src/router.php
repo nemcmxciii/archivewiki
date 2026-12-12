@@ -83,6 +83,25 @@ if ($token) {
     }
 }
 
+// All authorized wiki requests share this per-profile lock. Backup capture holds
+// it exclusively only while copying the source tree; the request keeps its
+// handle until shutdown, including stock DokuWiki scripts served by this router.
+$backup_lock_path = getenv('ARCHIVEWIKI_BACKUP_LOCK');
+if ($backup_lock_path !== false && $backup_lock_path !== '') {
+    $backup_lock = @fopen($backup_lock_path, 'rb');
+    if (!$backup_lock || !flock($backup_lock, LOCK_SH)) {
+        if (is_resource($backup_lock)) fclose($backup_lock);
+        http_response_code(503);
+        header('Retry-After: 2');
+        echo 'ArchiveWiki could not prepare this request. Try again in a moment.';
+        return true;
+    }
+    register_shutdown_function(static function () use ($backup_lock) {
+        flock($backup_lock, LOCK_UN);
+        fclose($backup_lock);
+    });
+}
+
 if ($password_reset_request) {
     header('Cache-Control: no-store, private');
 }

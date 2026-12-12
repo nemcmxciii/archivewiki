@@ -2,6 +2,7 @@
 compile_error!("ArchiveWiki targets macOS only.");
 
 mod snapshot;
+mod preservation;
 mod starter;
 mod deuterocanon;
 mod archive;
@@ -4209,6 +4210,26 @@ fn move_backup_directory(old: &Path, new: &Path) -> Result<()> {
         bail!("The wiki backup folder contains an unexpected subfolder or file type and cannot be safely renamed.");
     }
 
+    // Checksums name their exact ZIP. Never rename one member of a verified
+    // pair independently when an older folder with the same name already exists.
+    for entry in &entries {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let zip = if name.ends_with(".zip") {
+            name
+        } else if let Some(zip) = name.strip_suffix(".sha256").filter(|zip| zip.ends_with(".zip")) {
+            zip
+        } else {
+            continue;
+        };
+        let checksum = format!("{zip}.sha256");
+        let exists = |path: &Path| fs::symlink_metadata(path).is_ok();
+        if (exists(&old.join(&checksum)) || exists(&new.join(&checksum)))
+            && (exists(&new.join(zip)) || exists(&new.join(&checksum))) {
+            bail!("A backup or checksum in the destination folder already has the same name. Choose a different wiki name to keep both verified backup pairs intact.");
+        }
+    }
+
     let mut moved = Vec::new();
     for entry in entries {
         let source = entry.path();
@@ -5947,6 +5968,8 @@ struct Server {
 
 impl Server {
     fn start(l: &Layout, port: u16) -> Result<Self> {
+        let preservation_lock = l.profile_root.join("preservation.lock");
+        preservation::prepare_request_lock(&preservation_lock)?;
         if fs::metadata(&l.log).map(|m| m.len() > 5_000_000).unwrap_or(false) {
             let _ = fs::remove_file(&l.log);
         }
@@ -5973,6 +5996,7 @@ impl Server {
             .arg(&l.wiki)
             .arg(&l.router)
             .env("ARCHIVEWIKI_TOKEN", &l.token)
+            .env("ARCHIVEWIKI_BACKUP_LOCK", &preservation_lock)
             .env("PHP_CLI_SERVER_WORKERS", "4") // DokuWiki fires parallel css/js/fetch requests
             .current_dir(&l.wiki)
             .stdin(Stdio::null())
@@ -6176,22 +6200,113 @@ fn backup(l: &Layout, prefix: &str) -> Result<PathBuf> {
     backup_unlocked(l, prefix)
 }
 
-fn backup_unlocked(l: &Layout, prefix: &str) -> Result<PathBuf> {
-    let dir = backup_dir(l)?;
-    fs::create_dir_all(&dir)?;
-    let ts = Command::new("date").arg("+%Y%m%d-%H%M%S").output()?;
-    let ts = String::from_utf8_lossy(&ts.stdout).trim().to_string();
-    let out = unique_path(dir.join(format!("{prefix}-{ts}.zip")));
-    let st = Command::new("/usr/bin/zip")
-        .arg("-qr")
-        .arg(&out)
-        .args(["data", "conf", "-x", "data/cache/*", "data/tmp/*", "data/locks/*"])
-        .current_dir(&l.wiki)
-        .status()?;
-    if !st.success() {
-        bail!("zip exited with {st}");
+fn preservation_metadata(l: &Layout, kind: &str, count: usize) -> String {
+    let php = php_version(&l.php).unwrap_or_else(|| "unknown".into());
+    format!(
+        "ArchiveWiki {kind}\nFormat: ArchiveWiki preservation ZIP 2\nCreated: {}\nApp: ArchiveWiki {}\nDokuWiki: {}\nPHP: {}\nFiles: {count}\n\n\
+         Contents: wiki data and configuration (including saved revisions, media, and recoverable drafts).\n\
+         Regenerable cache files, temporary files and locks are excluded.\n\
+         Custom plugin and template code is not included.\n\
+         Verify without ArchiveWiki: unzip into a new folder and run shasum -a 256 -c MANIFEST.sha256.\n\
+         Keep the companion ZIP .sha256 file separately for independent integrity checking.\n",
+        stamp("+%Y-%m-%d %H:%M:%S %z"), env!("CARGO_PKG_VERSION"), installed_version(&l.wiki), php
+    )
+}
+
+fn record_backup_result(l: &Layout, result: &Result<PathBuf>) {
+    let state = match result {
+        Ok(path) => serde_json::json!({
+            "completed_at": stamp("+%Y-%m-%d %H:%M:%S %z"),
+            "filename": filename(path),
+            "success": true
+        }),
+        Err(_) => serde_json::json!({
+            "completed_at": stamp("+%Y-%m-%d %H:%M:%S %z"),
+            "success": false
+        }),
+    };
+    // This is a convenience status record, not the backup itself.
+    if state["success"] == true {
+        let _ = fs::write(l.profile_root.join("last-verified-backup.json"), state.to_string());
     }
-    Ok(out)
+    let _ = fs::write(l.profile_root.join("last-backup-attempt.json"), state.to_string());
+}
+
+fn backup_unlocked(l: &Layout, prefix: &str) -> Result<PathBuf> {
+    let result = (|| -> Result<PathBuf> {
+        let dir = backup_dir(l)?;
+        let requested = dir.join(format!("{prefix}-{}.zip", stamp("+%Y%m%d-%H%M%S")));
+        let metadata = |count| preservation_metadata(l, "backup", count);
+        let (path, _) = preservation::create_archive_with_lock(
+            &l.wiki, &requested, Some(&metadata), &l.profile_root.join("preservation.lock")
+        ).context("could not create and verify the backup")?;
+        Ok(path)
+    })();
+    record_backup_result(l, &result);
+    result
+}
+
+fn backup_status_text(l: &Layout) -> Result<String> {
+    let dir = backup_dir(l)?;
+    let count = match fs::read_dir(&dir) {
+        Ok(entries) => entries.filter_map(|entry| entry.ok()).filter(|entry| {
+            entry.file_type().is_ok_and(|kind| kind.is_file())
+                && entry.path().extension().is_some_and(|ext| ext == "zip")
+        }).count(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(error) => return Err(error).context("checking the backup folder"),
+    };
+    let read_status = |name: &str| fs::read_to_string(l.profile_root.join(name)).ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    let auto = if !auto_backup_enabled(l) {
+        "Off. Use Back Up Now anytime."
+    } else if auto_backup_due(l) {
+        "On. A daily backup is due; leave ArchiveWiki open."
+    } else {
+        "On. The daily backup is not due yet."
+    };
+    let mut report = format!("Backup status for “{}”\n\nSaved backup ZIPs: {count}\nAutomatic backups: {auto}\n", l.profile_name);
+    if let Some(state) = read_status("last-verified-backup.json") {
+        let name = state["filename"].as_str().unwrap_or_default();
+        let when = state["completed_at"].as_str().unwrap_or_default();
+        if !name.is_empty() && Path::new(name).file_name().is_some_and(|file| file == name) && dir.join(name).is_file() {
+            report.push_str(&format!("\nLast successfully created and verified backup:\n{name}\n{when}\n"));
+            if !dir.join(format!("{name}.sha256")).is_file() {
+                report.push_str("The companion checksum is missing. Locate it or make a fresh backup.\n");
+            } else {
+                report.push_str("Use Verify Backup… to check that this stored copy still matches its checksum.\n");
+            }
+        } else {
+            report.push_str("\nThe last recorded verified backup is no longer in this folder. Create a fresh backup.\n");
+        }
+    } else {
+        report.push_str("\nNo verified backup is recorded by this version yet. Use Back Up Now to create one.\n");
+    }
+    if let Some(state) = read_status("last-backup-attempt.json") {
+        if state["success"] == false {
+            report.push_str("\nThe most recent backup attempt did not succeed. Your existing backups were kept. Try Back Up Now again after finishing edits.\n");
+        }
+    }
+    report.push_str("\nBackups on this Mac do not protect against loss of the Mac. Copy backup ZIPs and their checksum files to an encrypted separate drive or other trusted backup location. Use Verify Backup… regularly.");
+    Ok(report)
+}
+
+fn backup_status_flow(l: &Layout) {
+    match backup_status_text(l) {
+        Ok(report) => {
+            if choose(&report, &["Show Backup Folder", "Done"], "Done").as_deref() == Some("Show Backup Folder") {
+                match backup_dir(l) {
+                    Ok(dir) if dir.is_dir() => {
+                        if !Command::new("open").arg(&dir).status().is_ok_and(|status| status.success()) {
+                            info(&format!("Find your backups at\n\n{}", dir.display()));
+                        }
+                    }
+                    _ => info("The backup folder doesn't exist yet. Use Back Up Now to create your first backup."),
+                }
+            }
+        }
+        Err(error) => alert(&format!("Backup status could not be checked.\n\n{error:#}")),
+    }
 }
 
 fn auto_backup_enabled(l: &Layout) -> bool {
@@ -6212,6 +6327,7 @@ fn prune_auto_backups(l: &Layout, keep: usize) {
     let Ok(rd) = fs::read_dir(&dir) else { return };
     let mut files: Vec<PathBuf> = rd
         .flatten()
+        .filter(|e| e.file_type().is_ok_and(|kind| kind.is_file()))
         .map(|e| e.path())
         .filter(|p| {
             p.file_name()
@@ -6223,7 +6339,11 @@ fn prune_auto_backups(l: &Layout, keep: usize) {
     files.sort(); // timestamps in the names sort oldest-first
     if files.len() > keep {
         for old in &files[..files.len() - keep] {
-            let _ = fs::remove_file(old);
+            if fs::remove_file(old).is_ok() {
+                let mut sidecar = old.as_os_str().to_owned();
+                sidecar.push(".sha256");
+                let _ = fs::remove_file(PathBuf::from(sidecar));
+            }
         }
     }
 }
@@ -6235,9 +6355,12 @@ fn auto_backup_loop(l: Layout) {
         if let Ok(profiles) = wiki_profiles(&l.support) {
             for profile in profiles {
                 let profile_layout = l.for_profile(&profile);
+                // Retention and the new verified backup are one operation, so
+                // manual backups, profile renames, and restores cannot race pruning.
+                let Ok(_guard) = WIKI_IO_LOCK.lock() else { return };
                 if auto_backup_enabled(&profile_layout)
                     && auto_backup_due(&profile_layout)
-                    && backup(&profile_layout, "auto-backup").is_ok()
+                    && backup_unlocked(&profile_layout, "auto-backup").is_ok()
                 {
                     let _ = fs::write(profile_layout.profile_root.join("last-auto-backup"), now_secs().to_string());
                     prune_auto_backups(&profile_layout, AUTO_BACKUP_KEEP);
@@ -6253,9 +6376,17 @@ fn restore_flow(l: &Layout, progress: impl Fn(String)) -> Result<Option<PathBuf>
     let Some(zip) = pick_zip("Choose a backup to restore", Some(backup_dir(l)?))? else { return Ok(None) };
     let name = filename(&zip);
     progress(format!("Checking “{name}” for “{}”…", l.profile_name));
-    validate_backup_zip(&zip).context("That file can't be restored")?;
+    let entries = inspect_archive(&zip).context("That file can't be restored")?;
+    let checksum = snapshot::verify_archive_checksum(&zip)?;
+    if checksum == Some(false) {
+        bail!("This backup does not match its saved ZIP checksum. Choose another copy.");
+    }
+    let manifest = entries.iter().any(|entry| entry.name == snapshot::MANIFEST);
+    let caution = if !manifest && checksum.is_none() {
+        "\n\nThis is an older backup without saved checksums. ArchiveWiki can check whether it unpacks safely, but cannot prove the contents match the original."
+    } else { "" };
     let msg = format!(
-        "Restore \"{name}\" into \"{}\"?\n\nArchiveWiki will first save a safety copy of this wiki. Restoring replaces its pages, uploaded files, and settings with the ones in this backup and clears unpublished drafts. To keep a draft in the safety copy, cancel and save the page first.",
+        "Restore \"{name}\" into \"{}\"?\n\nArchiveWiki will check the archive, save and verify a safety copy of this wiki, then replace its pages, uploaded files, settings, and recoverable drafts. Save or finish any edits you want to preserve before restoring. Only restore backups you trust.{caution}",
         l.profile_name
     );
     let script = format!(
@@ -6273,6 +6404,19 @@ fn restore_flow(l: &Layout, progress: impl Fn(String)) -> Result<Option<PathBuf>
     Ok((String::from_utf8_lossy(&out.stdout).trim() == "Restore").then_some(zip))
 }
 
+/// Freeze the chosen archive and optional sidecar in a private local directory.
+fn unpack_verified_archive(zip: &Path, stage: &Path) -> Result<snapshot::ArchiveVerification> {
+    let input = archive::stage_archive_input(zip, &std::env::temp_dir())?;
+    let staged_zip = input.path();
+    let checksum = snapshot::verify_archive_checksum(staged_zip)?;
+    if checksum == Some(false) {
+        bail!("The ZIP does not match its saved checksum. Choose another copy. No wiki files were replaced.");
+    }
+    let entries = inspect_archive(staged_zip)?;
+    extract_archive(staged_zip, stage, &entries).context("The ZIP couldn't be safely unpacked")?;
+    snapshot::verify_staged_archive(stage, checksum)
+}
+
 /// The target wiki is closed. Stage and validate the archive before replacing any files.
 fn restore_backup(l: &Layout, zip: &Path, save_current: bool, progress: impl Fn(String)) -> Result<Option<PathBuf>> {
     let _guard = WIKI_IO_LOCK.lock().map_err(|_| anyhow!("Wiki file operation lock is poisoned"))?;
@@ -6280,15 +6424,12 @@ fn restore_backup(l: &Layout, zip: &Path, save_current: bool, progress: impl Fn(
 }
 
 fn restore_backup_unlocked(l: &Layout, zip: &Path, save_current: bool, progress: impl Fn(String)) -> Result<Option<PathBuf>> {
-    let entries = inspect_archive(zip)?;
     let stage = l.profile_root.join("restore-stage");
     let result = (|| -> Result<Option<PathBuf>> {
-        progress(format!("Unpacking “{}”…", filename(zip)));
-        extract_archive(zip, &stage, &entries)?;
-        for top in ["data", "conf"] {
-            if !stage.join(top).is_dir() {
-                bail!("The backup is missing its {top} folder.");
-            }
+        progress(format!("Unpacking and verifying “{}”…", filename(zip)));
+        let verification = unpack_verified_archive(zip, &stage)?;
+        if !verification.ok() {
+            bail!("The backup did not pass integrity verification. No wiki files were replaced.\n{}", verification.report());
         }
         let _ = fs::remove_file(stage.join(snapshot::MANIFEST));
         let _ = fs::remove_file(stage.join("SNAPSHOT.txt"));
@@ -6310,10 +6451,26 @@ fn restore_backup_unlocked(l: &Layout, zip: &Path, save_current: bool, progress:
     result
 }
 
+fn recover_profile_restore(wiki: &Path, profile_root: &Path) -> Result<()> {
+    let previous = profile_root.join("restore-previous");
+    let failed = profile_root.join("restore-failed");
+    // An interrupted health-check rollback restores both sets of folders. Retry
+    // placing the known previous wiki back rather than reopening the failed restore.
+    if archive::recover_interrupted_restore(wiki, &failed)? {
+        archive::install_staged_restore(wiki, &previous, &failed)
+            .context("could not complete the interrupted restore rollback")?;
+    }
+    archive::recover_interrupted_restore(wiki, &previous)?;
+    Ok(())
+}
+
 /// A recoverable failure shows an explanation with the original wiki running.
 fn restore_and_restart(l: &Layout, zip: &Path, port: u16, progress: impl Fn(String)) -> Result<(Server, Result<PathBuf, String>)> {
     let _guard = WIKI_IO_LOCK.lock().map_err(|_| anyhow!("Wiki file operation lock is poisoned"))?;
     let restored = restore_backup_unlocked(l, zip, true, &progress);
+    if restored.is_err() {
+        recover_profile_restore(&l.wiki, &l.profile_root).context("could not recover the previous wiki folders")?;
+    }
     progress(format!("Reopening “{}”…", l.profile_name));
     match start_checked(l, port) {
         Ok(server) => Ok((server, restored
@@ -6579,102 +6736,21 @@ fn snapshot_dir(l: &Layout) -> Result<PathBuf> {
     }
 }
 
-/// A snapshot is a restorable zip of data/ and conf/ plus MANIFEST.sha256 (a SHA-256 for every file) and
-/// SNAPSHOT.txt, with the zip's own checksum saved beside it. Files are cloned first so the manifest and the zip agree.
+/// Snapshots and routine backups use the same verified archive format.
 fn create_snapshot(l: &Layout) -> Result<(PathBuf, usize)> {
     let _guard = WIKI_IO_LOCK.lock().map_err(|_| anyhow!("Wiki file operation lock is poisoned"))?;
-    let dir = snapshot_dir(l)?;
-    fs::create_dir_all(&dir)?;
-    let stage = l.profile_root.join("snapshot-staging");
-    let _ = fs::remove_dir_all(&stage);
-    fs::create_dir_all(&stage)?;
-    let result = (|| -> Result<(PathBuf, usize)> {
-        for top in snapshot::TOP_DIRS {
-            let src = l.wiki.join(top);
-            if !src.exists() {
-                continue;
-            }
-            // APFS clone: instant and uses no extra space. Falls back to a normal copy.
-            let cloned = Command::new("/bin/cp").arg("-Rc").arg(&src).arg(&stage).status().map(|s| s.success()).unwrap_or(false);
-            if !cloned {
-                let _ = fs::remove_dir_all(stage.join(top));
-                let st = Command::new("/bin/cp").arg("-R").arg(&src).arg(&stage).status()?;
-                if !st.success() {
-                    bail!("could not copy {top}");
-                }
-            }
-        }
-        for d in ["cache", "tmp", "locks"] {
-            let _ = fs::remove_dir_all(stage.join("data").join(d));
-        }
-        let count = snapshot::write_manifest(&stage)?;
-        let php = php_version(&l.php).unwrap_or_else(|| "unknown".into());
-        let about = format!(
-            "ArchiveWiki snapshot\nCreated: {}\nApp: ArchiveWiki {}\nDokuWiki: {}\nPHP: {}\nFiles: {}\n\n\
-             Contents: the wiki's data/ and conf/ folders (pages, older revisions, media, settings), without caches.\n\
-             Verify without ArchiveWiki: unzip this file, then in Terminal run, inside the unzipped folder:\n\
-             \x20   shasum -a 256 -c MANIFEST.sha256\n",
-            stamp("+%Y-%m-%d %H:%M:%S"),
-            env!("CARGO_PKG_VERSION"),
-            installed_version(&l.wiki),
-            php,
-            count
-        );
-        fs::write(stage.join("SNAPSHOT.txt"), about)?;
-        let requested_name = format!("ArchiveWiki-snapshot-{}.zip", stamp("+%Y%m%d-%H%M%S"));
-        let out = unique_path(dir.join(&requested_name));
-        let name = out.file_name().ok_or_else(|| anyhow!("Snapshot path has no file name"))?.to_string_lossy().into_owned();
-        let st = Command::new("/usr/bin/zip")
-            .arg("-qr")
-            .arg(&out)
-            .arg(snapshot::MANIFEST)
-            .arg("SNAPSHOT.txt")
-            .arg("data")
-            .arg("conf")
-            .current_dir(&stage)
-            .status()?;
-        if !st.success() {
-            bail!("zip exited with {st}");
-        }
-        let sum = snapshot::sha256_file(&out)?;
-        fs::write(dir.join(format!("{name}.sha256")), format!("{sum}  {name}\n"))?;
-        Ok((out, count))
-    })();
-    let _ = fs::remove_dir_all(&stage);
-    result
+    let requested = snapshot_dir(l)?.join(format!("ArchiveWiki-snapshot-{}.zip", stamp("+%Y%m%d-%H%M%S")));
+    let metadata = |count| preservation_metadata(l, "snapshot", count);
+    preservation::create_archive_with_lock(&l.wiki, &requested, Some(&metadata), &l.profile_root.join("preservation.lock"))
 }
 
-/// Returns (everything matched, human-readable report).
-fn verify_snapshot_zip(zip: &Path) -> Result<(bool, String)> {
-    let notes = match snapshot::verify_archive_checksum(zip)? {
-        Some(false) => return Ok((false, "This zip doesn't match its saved checksum. It may have been changed or damaged. Try another copy of the snapshot.".into())),
-        Some(true) => "The zip file matches its saved checksum.\n",
-        None => "No .sha256 file was found beside the zip. This check covers the files inside the zip.\n",
-    };
-    let entries = inspect_archive(zip)?;
-    let tmp = std::env::temp_dir().join(format!("archivewiki-snapshot-verify-{}", random_token()));
+/// Verify an archive through a disposable staged extraction without modifying a wiki.
+fn verify_preservation_zip(zip: &Path) -> Result<(bool, String)> {
+    let tmp = std::env::temp_dir().join(format!("archivewiki-preservation-verify-{}", random_token()));
     fs::DirBuilder::new().mode(0o700).create(&tmp)?;
     let res = (|| -> Result<(bool, String)> {
-        extract_archive(zip, &tmp, &entries).context("The zip couldn't be safely unpacked")?;
-        let v = snapshot::verify_tree(&tmp)?;
-        let mut t = notes.to_string();
-        t.push_str(&format!("{} files checked.\n", v.checked));
-        if v.ok() {
-            t.push_str("Every file matches its checksum. Nothing was added, removed or changed.");
-            return Ok((true, t));
-        }
-        for (label, list) in [("Changed", &v.changed), ("Missing", &v.missing), ("Unexpected extra", &v.extra)] {
-            if !list.is_empty() {
-                t.push_str(&format!("\n{label} ({}):\n", list.len()));
-                for p in list.iter().take(8) {
-                    t.push_str(&format!("  {p}\n"));
-                }
-                if list.len() > 8 {
-                    t.push_str(&format!("  …and {} more\n", list.len() - 8));
-                }
-            }
-        }
-        Ok((false, t))
+        let verification = unpack_verified_archive(zip, &tmp.join("archive"))?;
+        Ok((verification.ok(), verification.report()))
     })();
     let _ = fs::remove_dir_all(&tmp);
     res
@@ -6720,26 +6796,28 @@ fn snapshot_flow(l: &Layout) {
     }
 }
 
-fn verify_flow(l: &Layout) {
-    let start = match snapshot_dir(l) {
+fn verify_flow(l: &Layout, is_snapshot: bool) {
+    let label = if is_snapshot { "snapshot" } else { "backup" };
+    let folder = if is_snapshot { snapshot_dir(l) } else { backup_dir(l) };
+    let start = match folder {
         Ok(dir) => Some(dir),
         Err(e) => {
-            alert(&format!("The snapshot folder could not be located.\n\n{e:#}"));
+            alert(&format!("The {label} folder could not be located.\n\n{e:#}"));
             return;
         }
     };
-    let zip = match pick_zip("Choose a snapshot to verify", start) {
+    let zip = match pick_zip(&format!("Choose a {label} to verify"), start) {
         Ok(Some(zip)) => zip,
         Ok(None) => return,
         Err(e) => {
-            alert(&format!("The snapshot file chooser could not be opened.\n\n{e:#}"));
+            alert(&format!("The {label} file chooser could not be opened.\n\n{e:#}"));
             return;
         }
     };
-    match verify_snapshot_zip(&zip) {
-        Ok((true, t)) => info(&format!("Snapshot verified.\n\n{t}")),
-        Ok((false, t)) => alert(&format!("Problem found.\n\n{t}")),
-        Err(e) => alert(&format!("The snapshot could not be checked.\n\n{e:#}")),
+    match verify_preservation_zip(&zip) {
+        Ok((true, t)) => info(&format!("Archive check complete.\n\n{t}\n\nNo wiki files were changed.")),
+        Ok((false, t)) => alert(&format!("Problem found.\n\n{t}\n\nNo wiki files were changed.")),
+        Err(e) => alert(&format!("The {label} could not be checked.\n\n{e:#}")),
     }
 }
 
@@ -7048,6 +7126,8 @@ fn build_menu(
     backups.append_items(&[
         &MenuItem::with_id("backup", "Back Up Now", true, acc(Modifiers::META | Modifiers::SHIFT, Code::KeyB)),
         &backup_item,
+        &MenuItem::with_id("backupstatus", "Backup Status…", true, None),
+        &MenuItem::with_id("verifybackup", "Verify Backup…", true, None),
         &MenuItem::with_id("restore", "Restore from Backup…", true, None),
         &PredefinedMenuItem::separator(),
         &snapshots,
@@ -7143,6 +7223,10 @@ fn run() -> Result<()> {
     let startup_profiles = wiki_profiles(&layout.support)?;
     layout = layout.for_profile(&startup_profile);
     kill_stale(&layout.pidfile);
+    for profile in &startup_profiles {
+        recover_profile_restore(&profile.wiki, &profile.root)
+            .with_context(|| format!("could not recover an interrupted restore for “{}”", profile.name))?;
+    }
     recover_wiki_update(&layout.wiki, &layout.update_candidate)?;
     discard_update_path(&layout.update_candidate);
     sync_php(&layout.bundle_php, &layout.php)?;
@@ -7568,10 +7652,10 @@ fn run() -> Result<()> {
             Event::UserEvent(UserEvent::ManualBackupFinished(result)) => {
                 if let Some(id) = backup_activity.take() {
                     let (message, failed, path) = match result {
-                        Ok(path) => (format!("Backup saved as “{}” for “{}”.", filename(&path), layout.profile_name), false, Some(path)),
+                        Ok(path) => (format!("Verified backup saved as “{}” for “{}”.", filename(&path), layout.profile_name), false, Some(path)),
                         Err(error) => {
                             eprintln!("Manual backup failed: {error}");
-                            (format!("Backup for “{}” couldn't be saved. Your wiki is still open. Try Back Up Now again.", layout.profile_name), true, None)
+                            (format!("Backup for “{}” couldn't be saved. Your wiki is still open. Existing backups were kept. {error}", layout.profile_name), true, None)
                         }
                     };
                     let message = file_activity.borrow_mut().set(id, message, false, failed, path);
@@ -7916,7 +8000,15 @@ fn run() -> Result<()> {
                 }
                 "verifysnap" => {
                     let l = layout.clone();
-                    thread::spawn(move || verify_flow(&l));
+                    thread::spawn(move || verify_flow(&l, true));
+                }
+                "verifybackup" => {
+                    let l = layout.clone();
+                    thread::spawn(move || verify_flow(&l, false));
+                }
+                "backupstatus" => {
+                    let l = layout.clone();
+                    thread::spawn(move || backup_status_flow(&l));
                 }
                 "restore" => {
                     if backup_activity.is_some() || restore_activity.is_some() {
@@ -7979,6 +8071,139 @@ mod tests {
         release_asset_sha256_from_json, rename_wiki_profile, startup_action, startup_html, unique_path,
         validate_wiki_name, wiki_profiles, wiki_url_with_session_token, APP_UI_SCRIPT, WikiProfile,
     };
+
+    /// A disposable profile only: no live wiki, backup location, or archived PHP is opened.
+    fn preservation_restore_drill(zip: &std::path::Path, expect_checksums: bool) -> usize {
+        use std::{fs, os::unix::fs::DirBuilderExt};
+        let root = std::env::temp_dir().join(format!("archivewiki-restore-drill-{}", super::random_token()));
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+        }
+        let _cleanup = Cleanup(root.clone());
+        let stage = root.join("restore-stage");
+        let verification = super::unpack_verified_archive(zip, &stage).unwrap();
+        assert!(verification.ok(), "archive failed integrity checks");
+        if expect_checksums {
+            assert_eq!(verification.archive_checksum, Some(true));
+            assert!(verification.manifest.as_ref().is_some_and(|manifest| manifest.ok()));
+        }
+        let expected = super::snapshot::list_files(&stage).unwrap().into_iter()
+            .map(|file| {
+                let hash = super::snapshot::sha256_file(&stage.join(&file)).unwrap();
+                (file, hash)
+            }).collect::<std::collections::BTreeMap<_, _>>();
+        assert!(!expected.is_empty(), "archive contains no wiki files");
+
+        // Replace intentionally different dummy data/config; both old roots must be preserved.
+        let wiki = root.join("wiki");
+        fs::create_dir_all(wiki.join("data")).unwrap();
+        fs::create_dir_all(wiki.join("conf")).unwrap();
+        fs::write(wiki.join("data/drill-sentinel.txt"), "old wiki data").unwrap();
+        fs::write(wiki.join("conf/drill-sentinel.txt"), "old wiki settings").unwrap();
+        let previous = root.join("restore-previous");
+        super::archive::install_staged_restore(&wiki, &stage, &previous).unwrap();
+
+        let actual = super::snapshot::list_files(&wiki).unwrap().into_iter()
+            .map(|file| {
+                let hash = super::snapshot::sha256_file(&wiki.join(&file)).unwrap();
+                (file, hash)
+            }).collect::<std::collections::BTreeMap<_, _>>();
+        assert!(actual == expected, "restored file inventory or contents differ from the staged archive");
+        assert_eq!(fs::read_to_string(previous.join("data/drill-sentinel.txt")).unwrap(), "old wiki data");
+        assert_eq!(fs::read_to_string(previous.join("conf/drill-sentinel.txt")).unwrap(), "old wiki settings");
+        assert!(!wiki.join("data/drill-sentinel.txt").exists());
+        assert!(!super::archive::recover_interrupted_restore(&wiki, &previous).unwrap());
+        actual.len()
+    }
+
+    #[test]
+    fn new_backup_restores_the_verified_payload_and_previous_wiki_is_preserved() {
+        use std::{fs, os::unix::fs::DirBuilderExt};
+        let root = std::env::temp_dir().join(format!("archivewiki-backup-roundtrip-{}", super::random_token()));
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+        }
+        let _cleanup = Cleanup(root.clone());
+        let wiki = root.join("source");
+        let payload = [
+            ("data/pages/start.txt", "saved notes"),
+            ("data/attic/start.1700000000.txt", "original notes"),
+            ("data/media/photo.dat", "media bytes"),
+            ("data/cache/a/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.draft", "recoverable draft"),
+            ("data/cache/b/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.aw-drafts", "draft index"),
+            ("conf/local.php", "<?php // test settings"),
+        ];
+        for (path, value) in payload {
+            let target = wiki.join(path);
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
+            fs::write(target, value).unwrap();
+        }
+        fs::write(wiki.join("data/cache/a/disposable.cache"), "regenerable cache").unwrap();
+        let requested = root.join("new-backup.zip");
+        let metadata = |n| format!("ArchiveWiki test backup: {n} files");
+        let (zip, count) = super::preservation::create_archive_with_lock(
+            &wiki, &requested, Some(&metadata), &root.join("preservation.lock")
+        ).unwrap();
+        assert_eq!(count, payload.len());
+        assert_eq!(preservation_restore_drill(&zip, true), payload.len());
+
+        // A failed external checksum must stop before any destination is installed.
+        fs::write(zip.with_file_name("new-backup.zip.sha256"), format!("{}  new-backup.zip\n", "0".repeat(64))).unwrap();
+        assert!(super::unpack_verified_archive(&zip, &root.join("corrupt-stage")).is_err());
+        assert!(!root.join("corrupt-stage").exists());
+    }
+
+    #[test]
+    #[ignore = "requires an explicitly selected trusted local backup; never reads the live wiki"]
+    fn trusted_local_backup_restore_drill() {
+        let zip = std::env::var_os("ARCHIVEWIKI_DRILL_ZIP").expect("select a trusted ZIP with ARCHIVEWIKI_DRILL_ZIP");
+        let path = std::path::PathBuf::from(zip);
+        let expect_checksums = std::env::var_os("ARCHIVEWIKI_DRILL_REQUIRE_CHECKSUMS").is_some();
+        let count = preservation_restore_drill(&path, expect_checksums);
+        println!("Disposable restore drill: all {count} archived wiki files matched; previous test data and configuration preserved.");
+    }
+
+    #[test]
+    #[ignore = "requires an explicitly selected trusted local wiki; run with that wiki closed or idle"]
+    fn trusted_local_wiki_backup_restore_drill() {
+        use std::{fs, os::unix::fs::DirBuilderExt};
+        let wiki = std::path::PathBuf::from(std::env::var_os("ARCHIVEWIKI_DRILL_WIKI").expect("select a trusted wiki directory"));
+        let root = std::env::temp_dir().join(format!("archivewiki-source-drill-{}", super::random_token()));
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+        }
+        let _cleanup = Cleanup(root.clone());
+        let about = |n| format!("Temporary ArchiveWiki backup-and-restore drill: {n} files");
+        let (zip, count) = super::preservation::create_archive_with_lock(
+            &wiki, &root.join("drill.zip"), Some(&about), &root.join("capture.lock")
+        ).unwrap();
+        assert_eq!(preservation_restore_drill(&zip, true), count);
+        println!("Disposable backup and restore drill: {count} wiki files captured and matched; checksums verified; prior test data preserved.");
+    }
+
+    #[test]
+    fn verified_backup_pairs_are_not_renamed_independently() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("archivewiki-verified-rename-{}", super::random_token()));
+        let old = root.join("old");
+        let new = root.join("new");
+        fs::create_dir_all(&old).unwrap();
+        fs::create_dir_all(&new).unwrap();
+        fs::write(old.join("backup.zip"), b"new archive").unwrap();
+        fs::write(old.join("backup.zip.sha256"), b"checksum for backup.zip").unwrap();
+        fs::write(new.join("backup.zip"), b"existing archive").unwrap();
+        assert!(super::move_backup_directory(&old, &new).is_err());
+        assert_eq!(fs::read(old.join("backup.zip")).unwrap(), b"new archive");
+        assert_eq!(fs::read(old.join("backup.zip.sha256")).unwrap(), b"checksum for backup.zip");
+        assert_eq!(fs::read(new.join("backup.zip")).unwrap(), b"existing archive");
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn study_note_upgrade_refreshes_only_the_stock_template() {
