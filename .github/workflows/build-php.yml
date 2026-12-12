@@ -84,7 +84,7 @@ jobs:
           printf '%s  php-source.tar.xz\n' "$PHP_SOURCE_SHA256" | shasum -a 256 -c -
           mkdir verified-php-source
           tar -xJf php-source.tar.xz -C verified-php-source --strip-components=1
-          test -f verified-php-source/main/php_version.h
+          grep -Fxq "#define PHP_VERSION \"$PHP_VERSION\"" verified-php-source/main/php_version.h
       - name: Write the static PHP build configuration
         run: |
           set -euo pipefail
@@ -173,6 +173,7 @@ jobs:
       contents: write
     env:
       PHP_VERSION: ${{ needs.build.outputs.version }}
+      PHP_SOURCE_SHA256: ${{ inputs.php_source_sha256 }}
       EXPECTED_SHA256: ${{ needs.build.outputs.sha256 }}
     steps:
       - name: Download the archive produced by this build
@@ -185,6 +186,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$PHP_VERSION" =~ ^[1-9][0-9]*\.[0-9]+\.[0-9]+$ ]]
+          [[ "$PHP_SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]]
           [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
           cd release-assets
           archive="php-$PHP_VERSION-cli-macos-aarch64.tar.gz"
@@ -202,4 +204,4 @@ jobs:
           gh release create "$tag" "$archive" "$archive.sha256" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "PHP $PHP_VERSION (static, macOS arm64, with pdo_sqlite)" \
-            --notes "Built with verified StaticPHP $SPC_VERSION and the official PHP source. Source commit: $GITHUB_SHA. SHA-256 for the archive is attached."
+            --notes "Built with StaticPHP $SPC_VERSION (SHA-256: $SPC_SHA256) and official PHP source tar.xz (SHA-256: $PHP_SOURCE_SHA256). Source commit: $GITHUB_SHA. SHA-256 for the archive is attached."
