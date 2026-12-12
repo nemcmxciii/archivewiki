@@ -3,6 +3,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 MINIMUM_MACOS=12.0
+APP_VERSION="$(bash scripts/version.sh version)"
+DMG_NAME="$(bash scripts/version.sh artifact)"
+BUILD_NUMBER="$(bash scripts/version.sh build)"
+SOURCE_COMMIT=unknown
+SOURCE_DIRTY=true
+if commit="$(git rev-parse --verify HEAD 2>/dev/null)" && [[ "$commit" =~ ^[a-f0-9]{40}$ ]]; then
+  SOURCE_COMMIT="$commit"
+  if status="$(git -c core.fsmonitor=false status --porcelain)" && [[ -z "$status" ]]; then
+    SOURCE_DIRTY=false
+  fi
+fi
 bash scripts/fetch-deps.sh
 cargo build --release --locked
 
@@ -61,8 +72,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>app.archivewiki.desktop</string>
   <key>CFBundleExecutable</key><string>archivewiki</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>$APP_VERSION</string>
+  <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
+  <key>ArchiveWikiSourceCommit</key><string>$SOURCE_COMMIT</string>
+  <key>ArchiveWikiSourceDirty</key><$SOURCE_DIRTY/>
   <key>LSMinimumSystemVersion</key><string>$MINIMUM_MACOS</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
@@ -77,7 +90,14 @@ codesign --force --deep --sign - "$APP"
 STAGE=build/dmg; rm -rf "$STAGE"; mkdir -p "$STAGE"
 ditto "$APP" "$STAGE/ArchiveWiki.app"
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname "ArchiveWiki" -srcfolder "$STAGE" -ov -format UDZO "dist/ArchiveWiki.dmg" >/dev/null
+hdiutil create -volname "ArchiveWiki" -srcfolder "$STAGE" -ov -format UDZO "dist/$DMG_NAME" >/dev/null
 rm -rf "$STAGE"
+# The checksum names the versioned installer exactly, so it remains usable after download.
+(cd dist && shasum -a 256 "$DMG_NAME" > "$DMG_NAME.sha256")
+# Preserve the legacy local filename without duplicating the disk image on disk.
+rm -f "dist/ArchiveWiki.dmg"
+ln "dist/$DMG_NAME" "dist/ArchiveWiki.dmg"
 echo "Built: $APP"
-echo "       dist/ArchiveWiki.dmg"
+echo "       dist/$DMG_NAME"
+echo "       dist/$DMG_NAME.sha256"
+echo "Version $APP_VERSION (build $BUILD_NUMBER)"

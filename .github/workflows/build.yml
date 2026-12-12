@@ -1,5 +1,5 @@
-# Optional: builds a ready-made ArchiveWiki.dmg on GitHub's Apple-silicon runners.
-# Actions → "Build ArchiveWiki" → Run workflow → download the artifact.
+# Validate changes, build a versioned installer, and publish permanent app releases
+# only for tags matching the validated Cargo version (vMAJOR.MINOR.PATCH).
 name: Build ArchiveWiki
 on:
   workflow_dispatch:
@@ -8,10 +8,14 @@ on:
     tags: ["v*"]
 permissions:
   contents: read
+concurrency:
+  group: archivewiki-${{ github.ref }}
+  cancel-in-progress: false
 env:
   RUST_VERSION: '1.100.0'
 jobs:
   dependency-review:
+    name: ArchiveWiki dependency review
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -22,8 +26,11 @@ jobs:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
 
   validate:
+    name: ArchiveWiki validation
     runs-on: macos-latest
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -37,8 +44,21 @@ jobs:
         run: |
           for f in scripts/*.sh; do bash -n "$f"; done
           bash -n "Build ArchiveWiki.command"
+      - name: Validate the app release version
+        id: version
+        run: |
+          set -euo pipefail
+          version="$(bash scripts/version.sh version)"
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF" != "refs/tags/v$version" ]]; then
+            echo "Tag $GITHUB_REF must match app version v$version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Test dependency verification
         run: bash scripts/test-fetch-deps.sh
+      - name: Test app versioning
+        run: bash scripts/test-version.sh
       - name: Verify lockfile
         run: cargo test --locked
       - name: Test editing and search
@@ -55,9 +75,17 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
 
   build:
+    name: ArchiveWiki build
     needs: validate
     runs-on: macos-latest   # Apple silicon (arm64); tracks the current supported image
     timeout-minutes: 40 # a hang fails with a log instead of lingering
+    env:
+      APP_VERSION: ${{ needs.validate.outputs.version }}
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      source_sha: ${{ steps.package.outputs.source_sha }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -87,23 +115,152 @@ jobs:
         run: cargo build --release --locked --verbose
       - name: 3 - Bundle app and dmg
         run: bash scripts/bundle.sh
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - name: Verify and prepare versioned installer artifacts
+        id: package
+        run: |
+          set -euo pipefail
+          [[ "$(bash scripts/version.sh version)" == "$APP_VERSION" ]]
+          [[ "$APP_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          artifact="$(bash scripts/version.sh artifact)"
+          [[ "$artifact" == "ArchiveWiki-v$APP_VERSION-macOS-arm64.dmg" ]]
+          source_sha="$(git rev-parse HEAD)"
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+          test -s "dist/$artifact"
+          test -s "dist/$artifact.sha256"
+          bash scripts/verify-dmg.sh "dist/$artifact" "$APP_VERSION" "$(bash scripts/version.sh build)" "$source_sha"
+          mkdir release-assets
+          cp "dist/$artifact" "dist/$artifact.sha256" release-assets/
+          (
+            cd release-assets
+            sha256="$(shasum -a 256 "$artifact" | awk '{print $1}')"
+            [[ "$sha256" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$(cat "$artifact.sha256")" == "$sha256  $artifact" ]]
+            shasum -a 256 -c "$artifact.sha256"
+            echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          )
+          echo "version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+      - name: Upload verified versioned installer
+        id: upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ArchiveWiki-macOS-arm64
-          path: dist/ArchiveWiki.dmg
+          name: ArchiveWiki-v${{ steps.package.outputs.version }}-macOS-arm64
+          path: release-assets/
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    name: Publish ArchiveWiki release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+    env:
+      APP_VERSION: ${{ needs.build.outputs.version }}
+      SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+      EXPECTED_SHA256: ${{ needs.build.outputs.sha256 }}
     steps:
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+      # No checkout or execution of the installer in the write-capable job.
+      - name: Download the exact installer produced by this build
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: ArchiveWiki-macOS-arm64
-      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          files: ArchiveWiki.dmg
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          merge-multiple: true
+          path: release-assets
+      - name: Verify the downloaded installer and tag metadata
+        run: |
+          set -euo pipefail
+          [[ "$APP_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$GITHUB_REF" == "refs/tags/v$APP_VERSION" ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          artifact="ArchiveWiki-v$APP_VERSION-macOS-arm64.dmg"
+          cd release-assets
+          test -f "$artifact"
+          test -f "$artifact.sha256"
+          [[ "$(find . -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" == 2 ]]
+          [[ "$(cat "$artifact.sha256")" == "$EXPECTED_SHA256  $artifact" ]]
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$artifact" | sha256sum -c -
+      - name: Create, verify, and publish a new permanent release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$APP_VERSION"
+          artifact="ArchiveWiki-v$APP_VERSION-macOS-arm64.dmg"
+          api="repos/$GITHUB_REPOSITORY"
+
+          # Resolve lightweight and annotated tags without trusting an ambiguous
+          # branch name or allowing the tag to change after the validated build.
+          verify_tag() {
+            local ref_json object type sha status depth
+            ref_json="$(gh api "$api/git/ref/tags/$tag")"
+            jq -e --arg ref "$GITHUB_REF" '.ref == $ref' <<< "$ref_json" >/dev/null
+            object="$(jq -ce '.object' <<< "$ref_json")"
+            for ((depth=0; depth<8; depth++)); do
+              type="$(jq -er '.type' <<< "$object")"
+              sha="$(jq -er '.sha' <<< "$object")"
+              [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+              if [[ "$type" == commit ]]; then
+                [[ "$sha" == "$SOURCE_SHA" ]] || return 1
+                status="$(gh api "$api/compare/$SOURCE_SHA...main" --jq '.status')"
+                [[ "$status" == identical || "$status" == ahead ]]
+                return
+              fi
+              [[ "$type" == tag ]] || return 1
+              object="$(gh api "$api/git/tags/$sha" --jq '.object')"
+            done
+            return 1
+          }
+
+          releases_for_tag() {
+            gh api --paginate "$api/releases?per_page=100" |
+              jq -cs --arg tag "$tag" '[.[][] | select(.tag_name == $tag)]'
+          }
+
+          verify_tag
+          existing="$(releases_for_tag)"
+          [[ "$existing" == '[]' ]] || {
+            echo "A release or draft for $tag already exists; refusing to overwrite it." >&2
+            exit 1
+          }
+
+          # Notes are read from the exact validated source commit, never executed.
+          gh api "$api/contents/CHANGELOG.md?ref=$SOURCE_SHA" --jq '.content' |
+            base64 --decode > changelog.md
+          awk -v heading="## [$APP_VERSION]" '
+            $0 == heading || index($0, heading " - ") == 1 || index($0, heading " — ") == 1 { found=1; active=1; next }
+            active && /^## / { exit }
+            active { print }
+            END { if (!found) exit 1 }
+          ' changelog.md > changes.md
+          test -s changes.md
+          {
+            printf 'ArchiveWiki %s — Apple silicon (arm64) installer.\n\n' "$APP_VERSION"
+            cat changes.md
+            printf '\nSource commit: `%s`\n\nDMG SHA-256: `%s`\n\n' "$SOURCE_SHA" "$EXPECTED_SHA256"
+            printf 'Verify the installer using the attached checksum before opening. This build uses ad-hoc macOS signing; it is not notarized.\n'
+          } > release-notes.md
+
+          # Create both assets while the release is a draft. If any check fails,
+          # leave it unpublished for manual inspection rather than replacing it.
+          gh release create "$tag" "release-assets/$artifact" "release-assets/$artifact.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "ArchiveWiki $APP_VERSION" --notes-file release-notes.md
+          draft="$(releases_for_tag)"
+          release_id="$(jq -er 'select(length == 1 and .[0].draft == true) | .[0].id' <<< "$draft")"
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          checksum_sha="$(sha256sum "release-assets/$artifact.sha256" | awk '{print $1}')"
+          uploaded="$(gh api "$api/releases/$release_id/assets")"
+          jq -e --arg dmg "$artifact" --arg checksum "$artifact.sha256" \
+            --arg dmg_sha "sha256:$EXPECTED_SHA256" --arg checksum_sha "sha256:$checksum_sha" '
+              length == 2 and
+              ([.[] | select(.name == $dmg and .state == "uploaded" and .digest == $dmg_sha)] | length == 1) and
+              ([.[] | select(.name == $checksum and .state == "uploaded" and .digest == $checksum_sha)] | length == 1)
+            ' <<< "$uploaded" >/dev/null
+
+          verify_tag
+          # Publish the exact checked draft ID instead of looking up a mutable tag.
+          gh api --method PATCH "$api/releases/$release_id" -F draft=false -f make_latest=true |
+            jq -e --arg tag "$tag" '.draft == false and .tag_name == $tag' >/dev/null

@@ -1,0 +1,29 @@
+# ArchiveWiki changelog
+
+All notable changes to versioned ArchiveWiki releases are documented here. Versions follow [Semantic Versioning](https://semver.org/).
+The project is in active 0.x development; the initial entries summarize earlier untagged development builds.
+
+## [0.2.0] — 2026-12-12
+
+First versioned macOS application release.
+
+### Added
+
+- Guided capture with Quick Notes, optional note titles, visual formatting, draft recovery, page linking and filing into the archive.
+- Accessible title suggestions and full-text search, keyboard navigation, and adjustable reading size.
+- WEB Study Bible passage lookup, verse selection, study notes, chapter links and literary reading layouts.
+- A consistent IBM PC DOS-inspired text-mode theme and matching application branding.
+- Versioned Apple silicon installer, unique build metadata, published checksums, and a repeatable, protected release process.
+
+### Improved
+
+- Bundled DokuWiki **2026-07-14d** and PHP **8.3.37**, with verified archive extraction and a pinned, least-privilege PHP build pipeline.
+- Pull request validation for dependency integrity, editor and search behavior, Scripture metadata, workflow regression tests, and Rust linting.
+- Weekly dependency monitoring and pull request dependency review.
+
+### Distribution and compatibility
+
+- Apple silicon; macOS 12 or later.
+- This release is ad-hoc signed, not Developer ID signed or notarized. Existing local wiki data is stored separately from the application bundle.
+
+[0.2.0]: https://github.com/nemcmxciii/archivewiki/releases/tag/v0.2.0
