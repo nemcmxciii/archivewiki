@@ -3,6 +3,16 @@
 All notable changes to versioned ArchiveWiki releases are documented here. Versions follow [Semantic Versioning](https://semver.org/).
 The project is in active 0.x development; the initial entries summarize earlier untagged development builds.
 
+## [0.5.0] — 2026-12-13
+
+### Workflow consistency and usability
+
+- The startup menu and File → Manage Wikis → Switch Wiki now show direct, named local wiki choices, including unfinished setups. The menu offers a return to the current page without switching, and the window title identifies the active wiki. Draft checks still guard leaving the editor.
+- Visual and wiki editors share the Preview action. Returning to editing restores the active writing area; guidance explains saving, draft recovery, and the Journal destination for new Quick Notes.
+- Search distinguishes finding page titles from searching page text, lets users reopen title matches without retyping, and offers keyboard-operable full-text section and sort filters.
+- Saved study notes and Portfolio records provide contextual return links when missing; Genealogy detail pages keep usable links to People and Family Group Sheets.
+- Added regression coverage for startup selection, preview, search, and module navigation. The terminal theme, saved page data, backup formats and locked dependency versions remain unchanged.
+
 ## [0.4.1] — 2026-12-13
 
 Corrective maintenance release following the Phase 1–4 quality-control review.
@@ -74,3 +84,5 @@ First versioned macOS application release.
 [0.3.0]: https://github.com/nemcmxciii/archivewiki/releases/tag/v0.3.0
 [0.4.0]: https://github.com/nemcmxciii/archivewiki/releases/tag/v0.4.0
 [0.4.1]: https://github.com/nemcmxciii/archivewiki/releases/tag/v0.4.1
+
+[0.5.0]: https://github.com/nemcmxciii/archivewiki/releases/tag/v0.5.0

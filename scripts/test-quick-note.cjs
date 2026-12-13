@@ -6,8 +6,8 @@ const vm = require('node:vm');
 
 const script = readFileSync(path.join(__dirname, '../src/quick-note.js'), 'utf8');
 const install = '  if (document.readyState === "loading")';
-const model = script.slice(0, script.lastIndexOf(install)) + '  return { formatNote, readNote, readBody, noteEditingContext, normalizeStudyTags, showBody, linkPages };\n})();';
-const { formatNote, readNote, readBody, noteEditingContext, normalizeStudyTags, showBody, linkPages } = vm.runInNewContext(model, {
+const model = script.slice(0, script.lastIndexOf(install)) + '  return { formatNote, readNote, readBody, noteEditingContext, normalizeStudyTags, showBody, linkPages, rememberPreviewView, takePreviewView, writingWorkflow };\n})();';
+const { formatNote, readNote, readBody, noteEditingContext, normalizeStudyTags, showBody, linkPages, rememberPreviewView, takePreviewView, writingWorkflow } = vm.runInNewContext(model, {
   Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
   document: { createElement: tag => domElement(tag) },
 });
@@ -104,6 +104,41 @@ test('published and filed notes remain eligible, with partial and historical edi
   assert.equal(context('research_notes', { suffix: 'next section' }), null);
   assert.equal(context('research_notes', { rev: '1796310000' }), null);
   assert.equal(context('research_notes', {}, 'draft'), null);
+  assert.equal(context('research_notes', {}, 'preview').defaultTitle, 'research notes');
+  assert.equal(context('research_notes', { suffix: 'next section' }, 'preview'), null);
+  assert.equal(context('research_notes', { rev: '1796310000' }, 'preview'), null);
+});
+
+test('a visual preview restores its editor view only once for the matching page', () => {
+  const values = new Map();
+  const storage = { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
+  const id = 'journal:note_2026-12-04_114200_01ab23cd';
+  rememberPreviewView(storage, id, true);
+  assert.equal(values.size, 1);
+  assert.deepEqual(JSON.parse([...values.values()][0]), { id, visual: true });
+  assert.equal(takePreviewView(storage, id, 'preview'), true);
+  assert.equal(takePreviewView(storage, id, 'preview'), false);
+  rememberPreviewView(storage, id, false);
+  assert.equal(takePreviewView(storage, id, 'preview'), false);
+  rememberPreviewView(storage, id, true);
+  assert.equal(takePreviewView(storage, 'journal:another', 'preview'), false);
+  assert.equal(takePreviewView(storage, id, 'preview'), false);
+  rememberPreviewView(storage, id, true);
+  assert.equal(takePreviewView(storage, id, 'edit'), false);
+  assert.equal(takePreviewView(storage, id, 'preview'), false);
+  assert.doesNotThrow(() => rememberPreviewView(null, id, true));
+  assert.equal(takePreviewView(null, id, 'preview'), false);
+});
+
+test('visual writing guidance explains draft, preview, save and Quick Note filing', () => {
+  const note = writingWorkflow({ isQuickNote: true });
+  assert.match(note, /empty title.*date and time/i);
+  assert.match(note, /Journal.*file a saved note/);
+  assert.match(note, /Drafts.*without changing the saved page/);
+  assert.match(note, /Preview.*Save/);
+  const page = writingWorkflow({ isQuickNote: false });
+  assert.doesNotMatch(page, /Journal|empty title/);
+  assert.match(page, /Drafts.*Preview.*Save/);
 });
 
 function domElement(tag) {

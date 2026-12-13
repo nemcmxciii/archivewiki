@@ -1,5 +1,5 @@
 .dokuwiki .aw-quick-note-active > :is(.aw-editor-controls, .toolbar),
-.dokuwiki .aw-quick-note-active :is(.summary, #size__ctl, #wiki__text, #archivewiki-page-content-label, #edbtn__preview) {
+.dokuwiki .aw-quick-note-active :is(.summary, #size__ctl, #wiki__text, #archivewiki-page-content-label) {
   display: none;
 }
 
@@ -92,7 +92,8 @@
 
 .dokuwiki #aw-study-note-tags-help,
 .dokuwiki #aw-study-note-tags-error,
-.dokuwiki #aw-study-note-writing-help { margin-block: .25rem .5rem; }
+.dokuwiki #aw-study-note-writing-help,
+.dokuwiki #aw-visual-workflow-help { margin-block: .25rem .5rem; }
 .dokuwiki #aw-study-note-tags-error:empty,
 .dokuwiki #aw-quick-note-title-error:empty { margin: 0; }
 .dokuwiki :is(#aw-quick-note-title, #aw-study-note-tags)[aria-invalid="true"] { border-color: var(--aw-terminal-focus); }

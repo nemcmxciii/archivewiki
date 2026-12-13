@@ -43,6 +43,9 @@
     resume.textContent = "Return to editing";
     resume.setAttribute("aria-controls", editor.id);
     resume.addEventListener("click", () => {
+      // Visual notes may keep their writing view after preview. Do not send
+      // focus to the hidden source field in that case.
+      if (window.archivewikiFocusVisualEditor?.()) return;
       editor.focus({ preventScroll: true });
       editor.scrollIntoView({ block: "center" });
     });
@@ -51,13 +54,18 @@
     preview.before(actions);
 
     function moveFocus() {
+      if (document.getElementById("aw-quick-note-body")) {
+        resume.setAttribute("aria-controls", editor.id + " aw-quick-note-body");
+      }
       // DokuWiki focuses the textarea while initializing. Leave any other interaction alone.
       if (document.activeElement !== editor && document.activeElement !== document.body) return;
       heading.focus({ preventScroll: true });
       heading.scrollIntoView({ block: "center" });
     }
-    if (document.readyState === "complete") requestAnimationFrame(moveFocus);
-    else window.addEventListener("load", () => requestAnimationFrame(moveFocus), { once: true });
+    // WebKit may suppress animation frames while a preview is being prepared
+    // in an inactive window. Schedule focus after load without waiting for paint.
+    if (document.readyState === "complete") setTimeout(moveFocus, 0);
+    else window.addEventListener("load", () => setTimeout(moveFocus, 0), { once: true });
   }
 
   function installEditorUi() {

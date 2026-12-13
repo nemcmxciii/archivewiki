@@ -24,6 +24,7 @@ wiki works offline; online updates, extension downloads, and email delivery depe
 - [WEB Study Bible](#web-study-bible)
 - [Search](#search)
 - [Quick capture](#quick-capture)
+- [Returning to a section](#returning-to-a-section)
 - [Theme](#theme-and-dark-mode)
 - [Branding](#branding)
 - [Updates](#updates)
@@ -42,7 +43,7 @@ To verify the download, put both files in the same folder, open Terminal in that
 the exact one you downloaded):
 
 ```bash
-shasum -a 256 -c ArchiveWiki-v0.4.1-macOS-arm64.dmg.sha256
+shasum -a 256 -c ArchiveWiki-v0.5.0-macOS-arm64.dmg.sha256
 ```
 
 Continue only when the checksum reports `OK`. Quit any running copy of ArchiveWiki, open the DMG, drag the app to
@@ -87,7 +88,7 @@ Maintainer release process:
 1. Update the package version and Cargo lockfile and add a changelog entry. Submit the changes in a pull request to `main`.
 2. Wait for **ArchiveWiki dependency review**, **ArchiveWiki validation**, and **ArchiveWiki build** to pass, with the branch
    up to date. Merge the pull request; never bypass the required checks or push directly to `main`.
-3. Fetch the updated `main` and create the matching version tag on its tested commit (for example, `v0.4.1`).
+3. Fetch the updated `main` and create the matching version tag on its tested commit (for example, `v0.5.0`).
    Push only that tag. The tag build runs validation again and verifies that the source is on `main` and the tag matches
    the package version.
 4. Build verification mounts the candidate read-only and compares its files with the trusted staged app, including
@@ -134,11 +135,11 @@ DokuWiki version.
 - `Contents/Resources/{php,dokuwiki}` ship inside the .app (pristine, read-only).
 - ArchiveWiki prepares the local PHP and DokuWiki files before showing its welcome screen, so first launch or an update may take a
   little time. The context-aware screen offers **Create your first wiki** or **Import a backup** on first launch; afterwards it
-  adapts to the local profiles to continue with the active wiki, open another, resume setup, create, or import. Opening a wiki
+  adapts to the local profiles with named links to open each available wiki or finish its setup, as well as create and import actions. Opening a wiki
   prompts for sign-in only if its access policy requires it. Hosted DokuWiki sites are not supported.
 - Guided setup helps you create a wiki account and choose who can read or edit. It uses the wiki name you already chose when one is available and offers to start your first note after setup. After setup, ArchiveWiki removes `install.php` on the next launch and applies offline-friendly defaults (no DokuWiki update check, plain `doku.php?id=` URLs). **Wiki pages and media live in each profile's `wiki/data/` folder.**
   If a field needs correction, setup moves focus there and shows the explanation next to it.
-- **File → Manage Wikis** lets you create, import, switch, and rename wikis, or delete an inactive custom wiki. Deletion permanently removes that wiki's pages and settings, but keeps its existing backup archives in Documents. The built-in Default Wiki is protected, and you must switch away from a wiki before deleting it. Renaming also updates its backup folder. Only one wiki is open at a time; switching reopens the app, and each wiki has separate DokuWiki login sessions and recent pages.
+- **File → Manage Wikis** lets you create, import, switch, and rename wikis, or delete an inactive custom wiki. Deletion permanently removes that wiki's pages and settings, but keeps its existing backup archives in Documents. The built-in Default Wiki is protected, and you must switch away from a wiki before deleting it. Renaming also updates its backup folder. Only one wiki is open at a time; the window title identifies it. **Switch Wiki…** opens the same named choices as **Wiki Menu**. Choose **Return to [wiki name]** to stay on the page you were using, or select a different wiki to reopen the app. Each wiki has separate DokuWiki login sessions and recent pages.
 - The original wiki remains at `~/Library/Application Support/ArchiveWiki/wiki/`; additional profile data is stored under `~/Library/Application Support/ArchiveWiki/wikis/`. App-wide preferences and the PHP runtime are shared.
 - When a profile first opens with a newer bundled DokuWiki, ArchiveWiki records a verified pre-update backup,
   stages the existing wiki and new engine separately, then verifies the replacement before committing it. The existing
@@ -152,7 +153,7 @@ DokuWiki version.
 - Home starts with quick-note, create/open-by-title, and archive-search actions, followed by recent pages and a directory
   of wiki sections. The recent-pages area offers first-use shortcuts; its list is stored on this Mac, kept separate for
   each wiki, and can be cleared there. A page title opens an existing page without editing it.
-- An always-visible in-app toolbar provides **Back**, **Forward**, **Refresh**, and **Wiki Menu** to return to the startup menu.
+- An always-visible in-app toolbar provides **Back**, **Forward**, **Refresh**, and **Wiki Menu** to see your named wiki choices and return to the current page. If you were writing, the draft check runs before changing views.
   On a wiki page, press Tab from the start of the page to reveal **Skip to content**, then press Enter to go directly to the page.
   Menus: Edit (copy/paste), View (Startup Menu, Home, Back/Forward, Reload), File (Manage Wikis, Print,
   **Back Up & Restore**, Show Wiki Folder).
@@ -290,7 +291,7 @@ with their Deuterocanonical additions, alongside the standard WEB editions. [Wor
   structured fields and filters, follow **Set up the study fields**.
 
 ## Search
-**View → Search Archive** (⌘K) jumps to the wiki's search box (or to the search page if the current page has none). Matching page titles appear below the field at narrow and wide window sizes. Use Tab or Down Arrow to move to a match, or Escape to close the list and keep your query. Choose **Search page text** or press Enter from the field to search inside pages. Both lists show a page's title when it has one, including the titles you give Quick Notes.
+**View → Search Archive** (⌘K) jumps to the wiki's search box (or to the search page if the current page has none). Matching page titles appear below the field at narrow and wide window sizes. Use Tab or Down Arrow to move to a match, or Escape to close the list and keep your query. Choose **Find page titles** (or Down Arrow) to reopen suggestions. The title list displays up to 50 results. Choose **Search page text** or press Enter from the field to search inside pages. Full-text search offers keyboard-accessible section and sorting filters with their current choices identified. Both lists show a page's title when it has one, including the titles you give Quick Notes.
 ArchiveWiki deliberately does *not* add your pages to macOS Spotlight, because Spotlight would show page titles and text outside the app
 window, even while the app lock is on.
 
@@ -305,7 +306,11 @@ window, even while the app lock is on.
 - While editing, **Draft saved** confirms ArchiveWiki has saved your current page text as an unpublished draft. ArchiveWiki checks the draft when you close the window or navigate from the editor with actions such as **New Note**, **Home**, or **Wiki Menu**. On Home, **Resume a draft** lists each draft with its title, a short excerpt when available, and when you last edited it. Choose **Continue draft** to return to writing or **Review options for draft** to review the changes. If the saved page changed after you started writing, continuing opens the comparison. Use **Go to draft actions** to skip past the comparison to its controls. **Save** publishes the page and clears its draft. **Cancel editing** asks before discarding unsaved writing. If a visual title or topic tag cannot be saved,
   correct it or clear the field before leaving to avoid losing that input; valid body text can still be draft-saved.
 - **Simple writing view** brings common formatting controls together and hides the full editing toolbar. You can switch views at any time. Both views edit the same page text, including its DokuWiki formatting marks.
-- **Preview** moves keyboard focus to the rendered preview. Choose **Return to editing** to place focus back in the writing area.
+- **Preview** works from either the visual or wiki editor and moves keyboard focus to the rendered preview. Choose **Return to editing** to place focus back in the active writing area; the editing mode is retained when the page can still be represented safely. Preview does not publish the page.
+
+## Returning to a section
+On saved records, ArchiveWiki supplies contextual return links when the existing page does not already provide them.
+Study notes link back to Study notes and, for standard passage notes, to the associated passage. Portfolio records link to the relevant profile section. Genealogy person and family-group pages retain usable links to the respective indexes. These links are part of the app's navigation; they do not modify the saved page or bypass wiki access settings.
 
 ## Theme and dark mode
 - **IBM PC DOS text mode:** The startup menu and wiki use green-on-dark text, thin rules, and a two-pane index. The wiki
@@ -362,6 +367,7 @@ bash scripts/test-version.sh
 bash scripts/test-release-gates.sh
 ./resources/php scripts/test-genealogy.php
 bash scripts/test-genealogy-webkit.sh
+bash scripts/test-search-webkit.sh
 ./resources/php scripts/test-awportfolio.php
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
@@ -370,7 +376,7 @@ bash scripts/test-preservation-lock.sh
 bash scripts/test-drafts.sh
 bash scripts/test-note-filing.sh
 node --test scripts/test-editor-drafts.cjs
-node --test scripts/test-quick-note.cjs scripts/test-search-ui.cjs scripts/test-file-activity.cjs
+node --test scripts/test-quick-note.cjs scripts/test-search-ui.cjs scripts/test-file-activity.cjs scripts/test-startup-menu.cjs scripts/test-module-workflow.cjs
 node --test scripts/test-bible-references.cjs
 node --test scripts/test-bible-study.cjs
 node --test scripts/test-bible-note-links.cjs
@@ -387,7 +393,7 @@ bash scripts/bundle.sh
 `scripts/test-release-gates.sh` checks the PHP draft-release publication and digest gates with an offline mock. `scripts/test-drafts.sh` checks that drafts
 survive a server relaunch and can be resumed, compared, saved, or discarded. `scripts/test-note-filing.sh` checks moves, links, and name collisions. `scripts/test-editor-drafts.cjs` checks the editor's draft
 behavior. `scripts/test-bible-references.cjs` covers passage lookup. The catalog and layout checks verify the bundled books,
-chapters, and reading metadata. The Quick Note and search tests cover formatting, keyboard navigation, and delayed search responses. The Bible study tests cover drafts, links, and chapter formatting. The file activity tests verify distinct actions and focus; the Genealogy WebKit test checks keyboard and focus with the bundled plugin. The build workflow runs these checks
+chapters, and reading metadata. The Quick Note and search tests cover formatting, preview mode retention, keyboard navigation, filters, and delayed search responses. Startup-menu and module-workflow tests cover profile selection, contextual navigation, and accessible return actions. The Bible study tests cover drafts, links, and chapter formatting. The file activity tests verify distinct actions and focus; the Genealogy and search WebKit tests check keyboard and focus with the bundled plugin and core search scripts. The build workflow runs these checks
 before packaging. Backup creation, checksum verification, and transactional recovery also have Rust regression tests;
 `scripts/test-preservation-lock.sh` checks backup coordination with active PHP requests. Rebuild and install the app to apply changes to the embedded router, reader, or starter pages.
 

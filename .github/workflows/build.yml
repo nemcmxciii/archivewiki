@@ -64,7 +64,7 @@ jobs:
       - name: Verify lockfile
         run: cargo test --locked
       - name: Test editing and search
-        run: node --test scripts/test-editor-drafts.cjs scripts/test-quick-note.cjs scripts/test-search-ui.cjs scripts/test-file-activity.cjs
+        run: node --test scripts/test-editor-drafts.cjs scripts/test-quick-note.cjs scripts/test-search-ui.cjs scripts/test-file-activity.cjs scripts/test-module-workflow.cjs scripts/test-startup-menu.cjs
       - name: Test WEB Bible study
         run: |
           python3 scripts/generate-bible-catalog.py --check
@@ -107,6 +107,8 @@ jobs:
         run: ./resources/php scripts/test-genealogy.php
       - name: Test genealogy keyboard and focus in WebKit
         run: bash scripts/test-genealogy-webkit.sh
+      - name: Test search keyboard and focus in WebKit
+        run: bash scripts/test-search-webkit.sh
       - name: Test Portfolio summaries
         run: ./resources/php scripts/test-awportfolio.php
       - name: Test loopback router

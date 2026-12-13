@@ -4,9 +4,9 @@ ArchiveWiki aims to support users with disabilities, neurodivergent users, and p
 
 ## Getting started
 
-- **Keyboard:** Use Tab and Shift-Tab to move between controls, and Enter to follow links. Space activates buttons and other standard controls. At the startup menu, Up/Down also move between wiki actions. On wiki pages the first Tab stops at **skip to content**; activate it to bypass repeated navigation. In the archive index, use the arrow keys to move between links.
-- **Search:** Choose **View → Search Archive** (Command-K) or use the header search. Tab or Down Arrow moves to title matches; Escape closes the suggestions without clearing the query. Enter searches page text.
-- **Writing:** Choose **File → New Note** (Shift-Command-N). For everyday notes and standard Bible study notes, use the visual editor. Advanced formatting can be edited in the wiki editor. Drafts provide a way back to interrupted work.
+- **Keyboard:** Use Tab and Shift-Tab to move between controls, and Enter to follow links. Space activates buttons and other standard controls. At the startup menu and Switch Wiki chooser, Up/Down also move between named wiki actions. Choose Return to the current wiki to stay on the page you were using. On wiki pages the first Tab stops at **skip to content**; activate it to bypass repeated navigation. In the archive index, use the arrow keys to move between links.
+- **Search:** Choose **View → Search Archive** (Command-K) or use the header search. Tab or Down Arrow moves to title matches; Escape closes the suggestions without clearing the query. Find page titles or Down Arrow reopens them; Enter searches page text. Search filters use expandable controls that are keyboard operable.
+- **Writing:** Choose **File → New Note** (Shift-Command-N). For everyday notes and standard Bible study notes, use the visual editor. Advanced formatting can be edited in the wiki editor. Drafts provide a way back to interrupted work. Preview works in both editors; choose Return to editing to focus the active writing area.
 - **Reading:** Choose **View → Page Size** for 100%, 125%, 150%, 175%, or 200%. On a narrow or enlarged reading surface, expand **Archive index** to navigate; choose **On this page** to jump between headings on longer pages.
 - **VoiceOver:** Enable the macOS screen reader in System Settings → Accessibility → VoiceOver. Use standard VoiceOver navigation and the rotor for headings, links, and form controls; the usual VoiceOver modifier is Control-Option (or Caps Lock).
 - **Voice Control:** Enable Voice Control in System Settings → Accessibility → Voice Control. Try the item-name or item-number overlay for repeated names. Use the displayed number when an action's name is ambiguous. The speech recognizer and its language are managed by macOS.
@@ -17,12 +17,12 @@ Use a separately named disposable wiki populated with sample data for recording,
 
 | Workflow | Keyboard / zoom checks | VoiceOver and Voice Control checks |
 | --- | --- | --- |
-| Startup and setup | Tab, Shift-Tab, Up/Down; open a test wiki by Enter; identify required fields and validation | Name the wiki actions and setup fields; check meaningful error announcements and direct activation |
-| Home and search | Skip to content, index, title suggestions, full-text search, empty/error states; inspect at 200% | Navigate landmarks/headings; identify distinct matches and result actions |
-| Create a page / Quick Note / Journal | Create a titled test page; type and format a note; link a page; resume and compare a draft; save, file, reopen; test Cancel | Identify title, body, formatting and link controls; dictate text; check status and focus after saving/filing |
-| WEB Study Bible | Enter John 3:16–18, inspect selection, follow study link, write a visual note, add topic tags, save and follow its backlink; check outline and translation notes | Identify selected passage, heading levels, uniquely named study links, fields and numeric footnote labels |
-| Genealogy | Add a test person; create a family group; navigate suggestion list with arrows/Enter/Escape; add/remove children; check focus and errors | Distinguish Person 1, Person 2 and each child; verify name, selection state, and result status |
-| Portfolio and Reference | Navigate sections and forms; read table headings/captions; inspect empty lists; enter a disposable record | Navigate tables by row/column; identify labeled form controls and correct result |
+| Startup and setup | Tab, Shift-Tab, Up/Down; open a named test wiki by Enter; return to the current page without switching; identify required fields and validation | Name the wiki actions and setup fields; check meaningful error announcements and direct activation |
+| Home and search | Skip to content, index, title suggestions, reopen after Escape, full-text search, filter disclosure, empty/error states; inspect at 200% | Navigate landmarks/headings; identify distinct matches and result actions |
+| Create a page / Quick Note / Journal | Create a titled test page; type and format a note; link a page; preview in both modes, return to writing, resume and compare a draft; save, file, reopen; test Cancel | Identify title, body, formatting and link controls; dictate text; check status and focus after saving/filing |
+| WEB Study Bible | Enter John 3:16–18, inspect selection, follow study link, write a visual note, add topic tags, save and follow its backlink and return to Study notes; check outline and translation notes | Identify selected passage, heading levels, uniquely named study links, fields and numeric footnote labels |
+| Genealogy | Add a test person; create a family group; navigate suggestion list with arrows/Enter/Escape; return to People/Family Group Sheets; add/remove children; check focus and errors | Distinguish Person 1, Person 2 and each child; verify name, selection state, and result status |
+| Portfolio and Reference | Navigate sections and forms; read table headings/captions; inspect empty lists; enter a disposable record and return to the relevant profile section | Navigate tables by row/column; identify labeled form controls and correct result |
 | File activity / File menu | Start a test backup; verify status, choose Show in Finder; dismiss one of several items; focus remains on another action or summary | Identify operation by a distinct item name; hear status once; invoke the intended action by name/number |
 
 Also verify visible focus, zoom/reflow, no avoidable keyboard traps, understandable validation, preserved work after interruptions, predictable actions, and dark/light themes. Do not count a screen reader accessibility-tree inspection as proof of its spoken output, or a Voice Control overlay as proof of spoken recognition.
@@ -56,3 +56,7 @@ results receive distinct names; link lookup also has timeout and input-method gu
 
 Continue the release testing matrix with both actual VoiceOver speech and actual Voice Control commands. Remote
 accessibility-tree and keyboard checks **do not establish** that those spoken interactions are fully verified.
+
+## Phase 5 workflow verification
+
+The workflow changes use ordinary links, explicit search actions and native disclosure controls to reduce reliance on remembering a separate command or reopening an external dialog. The tests verify profile selection by a current, valid profile ID, keyboard behavior, preview mode and focus, search state, and contextual links on readable saved records. The profile chooser and module navigation do not bypass DokuWiki permissions. The existing manual spoken interaction checks remain necessary; these changes are not a declaration of WCAG conformance.
