@@ -110,6 +110,21 @@
     return element;
   }
 
+  function sectionLink(label, target) {
+    const anchor = link(label, `#${target.id}`, 'aw-bible-skip');
+    anchor.addEventListener('click', event => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      // Preserve normal fragment navigation/history, then explicitly place keyboard
+      // and assistive focus at the requested reading region in WebKit.
+      requestAnimationFrame(() => {
+        if (location.hash !== `#${target.id}`) return;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'start' });
+      });
+    });
+    return anchor;
+  }
+
   function existingNoteLinks(page, current) {
     const chapter = current?.chapter;
     for (const anchor of page.querySelectorAll('a[href]')) {
@@ -154,7 +169,7 @@
       : 'Try John 3:16–18, Psalm 23, or Jude 5.';
     const submit = document.createElement('button');
     submit.type = 'submit';
-    submit.textContent = 'Go';
+    submit.textContent = 'Open passage';
     controls.append(input, submit);
     const status = document.createElement('p');
     status.id = 'aw-bible-passage-status';
@@ -167,8 +182,8 @@
     const study = current?.chapter ? link('Study this chapter', studyNoteUrl(current)) : null;
     if (study) actions.append(study);
     actions.append(notesLink);
-    if (chapterText) actions.append(link('Chapter text', `#${chapterText.id}`, 'aw-bible-skip'));
-    if (translationNotes) actions.append(link('Translation notes', `#${translationNotes.id}`, 'aw-bible-skip'));
+    if (chapterText) actions.append(sectionLink('Chapter text', chapterText));
+    if (translationNotes) actions.append(sectionLink('Translation notes', translationNotes));
     tools.append(form, actions);
     const title = page.querySelector('h1');
     if (title) title.after(tools);
@@ -216,7 +231,9 @@
         selection.tabIndex = -1;
         selection.setAttribute('role', 'group');
         selection.setAttribute('aria-labelledby', summary.id);
-        selection.append(summary, link(study.textContent, study.href, 'aw-bible-inline-study'));
+        // Distinct visible names avoid ambiguous voice commands when both the
+        // study-toolbar action and inline action are in the same document.
+        selection.append(summary, link(`Write a study note for ${input.value}`, study.href, 'aw-bible-inline-study'));
         marker.before(selection);
         if (!focus) return;
         selection.focus({ preventScroll: true });

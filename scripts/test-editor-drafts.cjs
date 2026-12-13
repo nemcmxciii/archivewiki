@@ -223,3 +223,72 @@ test('preview focuses its heading and provides a direct return to the editor', (
   button.click();
   assert.deepEqual(order, ['preview', 'editor']);
 });
+
+test('new-page title seed applies once to a blank matching editor and preserves exact title', () => {
+  const code = editorUi.slice(editorUi.indexOf('function applyPendingPageTitle('), editorUi.indexOf('function preparePreview('));
+  function fixture({value = '', title = 'My Family Trip: 2026', action = 'edit', currentId = 'my_family_trip_2026', query = 'token', pendingToken = 'token', draft = false, readOnly = false} = {}) {
+    let pending = JSON.stringify({ id: 'my_family_trip_2026', title, token: pendingToken });
+    let removed = 0;
+    const events = [];
+    const editor = { value, readOnly, dispatchEvent(event) { events.push(event.type); }, setSelectionRange(start, end) { this.selection = [start, end]; } };
+    const context = {
+      window: { location: { search: '?aw_title_seed=' + query }, JSINFO: { ACT: action, id: currentId },
+        sessionStorage: { getItem() { return pending; }, removeItem() { removed++; pending = null; } } },
+      document: { getElementById() { return draft ? { textContent: 'Draft available' } : null; } },
+      URLSearchParams, Event, editor,
+    };
+    vm.createContext(context);
+    vm.runInContext(code + '\napplyPendingPageTitle(editor);', context);
+    vm.runInContext('applyPendingPageTitle(editor);', context);
+    return { editor, removed, events };
+  }
+  const seeded = fixture();
+  assert.equal(seeded.editor.value, '====== My Family Trip: 2026 ======\n\n');
+  assert.deepEqual(seeded.events, ['input', 'change']);
+  assert.equal(seeded.removed, 1);
+  assert.deepEqual(seeded.editor.selection, [seeded.editor.value.length, seeded.editor.value.length]);
+  for (const options of [
+    { value: 'A saved page' }, { value: 'Template content' }, { action: 'preview' }, { currentId: 'another_page' },
+    { title: 'Invalid\nsecond heading' }, { draft: true }, { readOnly: true }, { query: 'wrong-token' },
+  ]) {
+    const unchanged = fixture(options);
+    assert.equal(unchanged.editor.value, options.value || '');
+    assert.deepEqual(unchanged.events, []);
+  }
+});
+
+test('discard action requires explicit confirmation and defaults focus to Keep', () => {
+  const promptCode = script.slice(script.indexOf('function discardPrompt('), script.indexOf('function prepareDraftRecovery('));
+  const doc = { activeElement: null };
+  function element(tag) {
+    return { tag, style: {}, children: [], attrs: {},
+      append(...children) { this.children.push(...children); },
+      after(panel) { this.panel = panel; },
+      setAttribute(name, value) { this.attrs[name] = value; },
+      addEventListener(name, callback) { this[name] = callback; },
+      focus() { doc.activeElement = this; },
+    };
+  }
+  doc.createElement = element;
+  doc.createTextNode = text => ({ text });
+  const button = element('button');
+  const calls = [];
+  const context = { document: doc, button, calls };
+  vm.runInNewContext(promptCode + '\nthis.confirmation = discardPrompt(button, "Discard your draft?", "Keep draft", "Delete draft", () => calls.push("delete"));', context);
+  const [message, keep, , discard] = button.panel.children;
+  assert.equal(button.panel.hidden, true);
+  context.confirmation.show();
+  assert.equal(doc.activeElement, keep);
+  assert.equal(keep.attrs['aria-describedby'], message.id);
+  assert.deepEqual(calls, []);
+  keep.click();
+  assert.equal(button.panel.hidden, true);
+  assert.equal(doc.activeElement, button);
+  context.confirmation.show();
+  button.panel.keydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+  assert.equal(button.panel.hidden, true);
+  assert.deepEqual(calls, []);
+  context.confirmation.show();
+  discard.click();
+  assert.deepEqual(calls, ['delete']);
+});

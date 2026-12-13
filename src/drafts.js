@@ -10,12 +10,69 @@
     });
   };
 
+  function discardPrompt(button, question, keepLabel, discardLabel, confirm) {
+    // Inline confirmation works in WKWebView without requiring a JavaScript
+    // modal delegate. Focus the non-destructive choice first.
+    var panel = document.createElement("div");
+    panel.className = "aw-draft-discard-confirmation";
+    panel.style.cssText = "clear:both;margin-block:.65rem;padding:.6rem;border:1px solid var(--aw-terminal-line);";
+    panel.setAttribute("role", "group");
+    panel.hidden = true;
+    var message = document.createElement("p");
+    message.id = "archivewiki-draft-discard-question";
+    message.textContent = question;
+    panel.setAttribute("aria-labelledby", message.id);
+    var keep = document.createElement("button");
+    keep.type = "button";
+    keep.textContent = keepLabel;
+    keep.setAttribute("aria-describedby", message.id);
+    var discard = document.createElement("button");
+    discard.type = "button";
+    discard.textContent = discardLabel;
+    discard.setAttribute("aria-describedby", message.id);
+    function close() {
+      panel.hidden = true;
+      button.focus();
+    }
+    keep.addEventListener("click", close);
+    discard.addEventListener("click", function () { close(); confirm(); });
+    panel.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    });
+    panel.append(message, keep, document.createTextNode(" "), discard);
+    button.after(panel);
+    return { show: function () { panel.hidden = false; keep.focus(); } };
+  }
+
   function prepareDraftRecovery() {
     var form = document.getElementById("dw__editform");
     if (!form || !form.querySelector('button[name="do[recover]"]')) return;
     // Let readers encounter the recovery heading and comparison before the form actions.
     for (var button of form.querySelectorAll('button[name="do[recover]"], button[name="do[draftdel]"], button[name="do[show]"]')) {
       button.removeAttribute("tabindex");
+    }
+    var remove = form.querySelector('button[name="do[draftdel]"]');
+    if (remove) {
+      var confirmed = false;
+      var prompt = discardPrompt(remove,
+        "Delete this unsaved draft? Your saved page will stay as it is, but the draft cannot be recovered from this screen.",
+        "Keep draft", "Delete draft permanently", function () {
+          confirmed = true;
+          try { remove.click(); } finally { confirmed = false; }
+        });
+      function checkDelete(event) {
+        if (confirmed) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        prompt.show();
+      }
+      remove.addEventListener("click", checkDelete, true);
+      form.addEventListener("submit", function (event) {
+        if (event.submitter === remove) checkDelete(event);
+      }, true);
     }
     var heading = form.closest(".page")?.querySelector("h1");
     if (!heading) return;
@@ -60,6 +117,7 @@
     announcement.setAttribute("role", "status");
     announcement.setAttribute("aria-atomic", "true");
     var oldStatus = document.getElementById("draft__status");
+    var hasDraft = !!oldStatus?.textContent.trim() || window.textChanged === true;
     if (oldStatus) {
       if (oldStatus.textContent.trim()) status.textContent = announcement.textContent = "Draft saved";
       oldStatus.hidden = true;
@@ -79,6 +137,20 @@
     var leaving = false;
     var replaying = false;
     var clickedSubmitter;
+    var cancelButton = form.querySelector && form.querySelector('button[name="do[cancel]"]');
+    var cancelConfirmed = false;
+    var cancelPrompt = null;
+    if (cancelButton) {
+      cancelButton.textContent = "Cancel editing";
+      cancelButton.removeAttribute("aria-label");
+      cancelButton.removeAttribute("aria-labelledby");
+      cancelPrompt = discardPrompt(cancelButton,
+        "Cancel editing and discard your unsaved draft? Any saved page will stay as it is.",
+        "Keep editing", "Discard draft and cancel", function () {
+          cancelConfirmed = true;
+          try { cancelButton.click(); } finally { cancelConfirmed = false; }
+        });
+    }
 
     // This editor saves on change. Keep DokuWiki's normal locking and its server-side Save/Cancel cleanup.
     window.keepDraft = true;
@@ -117,6 +189,7 @@
         })
         .then(function (result) {
           if (result.saved !== true) throw new Error("Draft could not be saved");
+          hasDraft = true;
           savedText = text;
           if (editor.value === savedText) reportOutcome("Draft saved");
           return true;
@@ -136,6 +209,7 @@
       clearTimeout(timer);
       if (leaving) return;
       if (editor.value !== savedText) {
+        hasDraft = true;
         if (status.textContent === "Draft saved") status.textContent = "Saving draft…";
         timer = setTimeout(saveUntilCurrent, 300);
       } else if (!saving && status.textContent === "Saving draft…") {
@@ -192,11 +266,18 @@
     }, true);
 
     document.addEventListener("submit", function (event) {
-      if (replaying || (!saving && editor.value === savedText)) return;
+      if (replaying) return;
       var submittedForm = event.target;
       var submitter = event.submitter || (clickedSubmitter && clickedSubmitter.form === submittedForm ? clickedSubmitter : null);
       var isSave = submittedForm === form && submitter && submitter.name === "do[save]";
       var isCancel = submittedForm === form && submitter && submitter.name === "do[cancel]";
+      if (isCancel && cancelPrompt && !cancelConfirmed && (hasDraft || saving || editor.value !== savedText)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        cancelPrompt.show();
+        return;
+      }
+      if (!saving && editor.value === savedText) return;
       event.preventDefault();
       event.stopImmediatePropagation();
 
@@ -236,29 +317,67 @@
   function showDrafts() {
     var page = document.querySelector("#dokuwiki__content .page");
     if (!page) return;
-    fetch(draftUrl + "?details=1").then(function (response) {
-      if (response.ok) return response.json();
-    }).then(function (details) {
-      if (!Array.isArray(details?.drafts) || !details.drafts.length) return;
-      var section = document.createElement("section");
-      var heading = document.createElement("h2");
+    var section, heading, status, retry;
+    var loading = false;
+
+    function ensureSection() {
+      if (section) return;
+      section = document.createElement("section");
+      heading = document.createElement("h2");
       heading.textContent = "Resume a draft";
       heading.id = "archivewiki-resume-draft";
+      heading.tabIndex = -1;
       section.setAttribute("aria-labelledby", heading.id);
-      section.appendChild(heading);
-      var list = document.createElement("ul");
+      status = document.createElement("p");
+      status.id = "archivewiki-draft-list-status";
+      status.setAttribute("role", "status");
+      status.setAttribute("aria-atomic", "true");
+      retry = document.createElement("button");
+      retry.type = "button";
+      retry.textContent = "Try loading drafts again";
+      retry.setAttribute("aria-describedby", status.id);
+      retry.addEventListener("click", function () { loadDrafts(true); });
+      section.append(heading, status, retry);
+      var firstHeading = page.querySelector("h1");
+      if (firstHeading) firstHeading.insertAdjacentElement("afterend", section);
+      else page.prepend(section);
+    }
+
+    function renderDrafts(details, focus) {
+      var drafts = details.drafts;
+      if (!drafts.length) {
+        // Do not clutter the normal Home page when there are no drafts. After
+        // an explicit retry, preserve context and report the empty result.
+        if (section) {
+          section.replaceChildren(heading, status);
+          status.textContent = "No drafts are waiting to be resumed.";
+          if (focus) heading.focus();
+        }
+        return;
+      }
+      ensureSection();
+      status.textContent = "";
+      var guidance = document.createElement("p");
+      guidance.textContent = "Continue a draft to return to your writing. Review options lets you compare it with the saved page or delete it after confirmation.";
+      var list = document.createElement("ol");
+      list.setAttribute("role", "list");
       var timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-      for (var draft of details.drafts) {
+      for (var [index, draft] of drafts.entries()) {
         var item = document.createElement("li");
-        var title = document.createElement("strong");
-        title.textContent = draft.title;
+        var title = document.createElement("h3");
+        var titleText = draft.title.trim() || "Untitled draft";
+        title.textContent = titleText;
         item.appendChild(title);
-        if (draft.editedAt > 0) {
-          var time = document.createElement("time");
+        if (Number.isFinite(draft.editedAt) && draft.editedAt > 0) {
           var editedAt = new Date(draft.editedAt * 1000);
-          time.dateTime = editedAt.toISOString();
-          time.textContent = timeFormat.format(editedAt);
-          item.append(document.createTextNode(" · Last saved "), time);
+          if (Number.isFinite(editedAt.getTime())) {
+            var time = document.createElement("time");
+            time.dateTime = editedAt.toISOString();
+            time.textContent = timeFormat.format(editedAt);
+            var savedAt = document.createElement("p");
+            savedAt.append(document.createTextNode("Last saved "), time);
+            item.appendChild(savedAt);
+          }
         }
         if (draft.excerpt) {
           var excerpt = document.createElement("p");
@@ -277,23 +396,53 @@
           field.value = value;
           form.appendChild(field);
         }
+        // Unique visible numbering makes repeated actions selectable by voice;
+        // the accessible name starts with that exact label and adds context.
+        var number = drafts.length > 1 ? " " + (index + 1) : "";
         var resume = document.createElement("button");
         resume.type = "submit";
-        resume.textContent = "Continue draft";
-        resume.setAttribute("aria-label", "Continue draft for " + draft.title);
+        resume.textContent = "Continue draft" + number;
+        resume.setAttribute("aria-label", resume.textContent + ": " + titleText);
         var compare = document.createElement("a");
         compare.href = "/doku.php?" + new URLSearchParams({ id: draft.id, do: "draft" });
-        compare.textContent = "Compare or discard";
-        compare.setAttribute("aria-label", "Compare or discard " + draft.title);
+        compare.textContent = "Review options for draft" + number;
+        compare.setAttribute("aria-label", compare.textContent + ": " + titleText);
         form.append(resume, document.createTextNode(" "), compare);
         item.appendChild(form);
         list.appendChild(item);
       }
-      section.appendChild(list);
-      var firstHeading = page.querySelector("h1");
-      if (firstHeading) firstHeading.insertAdjacentElement("afterend", section);
-      else page.prepend(section);
-    }).catch(function () {});
+      section.replaceChildren(heading, guidance, list);
+      if (focus) heading.focus();
+    }
+
+    async function loadDrafts(focus) {
+      if (loading) return;
+      loading = true;
+      if (focus) {
+        retry.setAttribute("aria-disabled", "true");
+        status.textContent = "Checking for drafts…";
+      }
+      var request = new AbortController();
+      var timeout = setTimeout(function () { request.abort(); }, 8000);
+      try {
+        var response = await fetch(draftUrl + "?details=1", { signal: request.signal });
+        if (!response.ok) throw new Error("Draft list unavailable");
+        var details = await response.json();
+        if (!Array.isArray(details?.drafts) || typeof details.sectok !== "string" ||
+            details.drafts.some(function (draft) { return typeof draft?.id !== "string" || !draft.id || typeof draft.title !== "string"; })) {
+          throw new Error("Draft list unavailable");
+        }
+        renderDrafts(details, focus);
+      } catch (_) {
+        ensureSection();
+        status.textContent = "Drafts could not be loaded. Try again; this check has not deleted any drafts.";
+      } finally {
+        clearTimeout(timeout);
+        loading = false;
+        retry?.removeAttribute("aria-disabled");
+      }
+    }
+    loadDrafts(false);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initialize, { once: true });

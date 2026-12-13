@@ -116,6 +116,14 @@
       const link = document.createElement('a');
       link.textContent = normalized(heading.textContent);
       link.href = `#${heading.id}`;
+      link.addEventListener('click', event => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        requestAnimationFrame(() => {
+          if (location.hash !== `#${heading.id}`) return;
+          heading.focus({ preventScroll: true });
+          heading.scrollIntoView({ block: 'start' });
+        });
+      });
       const item = document.createElement('li');
       item.append(link);
       sections.append(item);

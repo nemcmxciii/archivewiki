@@ -622,15 +622,33 @@ class helper_plugin_awgenealogy extends Plugin
         return $html . '</section>';
     }
 
-    private function familyInput($name, $label, $value = '', $placeholder = '')
+    /** Give repeated controls a unique spoken name while keeping the visible label first. */
+    private function familyFieldContext($name)
+    {
+        if (strpos($name, 'father[') === 0) return 'Parent or partner 1';
+        if (strpos($name, 'mother[') === 0) return 'Parent or partner 2';
+        if (preg_match('/^children\[(\d+)\]/', $name, $m)) return 'Child ' . ((int)$m[1] + 1);
+        return '';
+    }
+
+    private function familyFieldAttributes($name, $label)
+    {
+        $context = $this->familyFieldContext($name);
+        if ($context === '') return '';
+        return ' aria-label="' . hsc($label . ' — ' . $context) . '" data-awg-label="' . hsc($label) . '"';
+    }
+
+    private function familyInput($name, $label, $value = '', $placeholder = '', $required = false)
     {
         return '<label class="awg-family-field"><span>' . hsc($label) . '</span><input type="text" name="' .
-            hsc($name) . '" value="' . hsc($value) . '" placeholder="' . hsc($placeholder) . '" /></label>';
+            hsc($name) . '" value="' . hsc($value) . '" placeholder="' . hsc($placeholder) . '"' .
+            $this->familyFieldAttributes($name, $label) . ($required ? ' required maxlength="120"' : '') . ' /></label>';
     }
 
     private function familySelect($name, $label, array $options, $value = '')
     {
-        $html = '<label class="awg-family-field"><span>' . hsc($label) . '</span><select name="' . hsc($name) . '">';
+        $html = '<label class="awg-family-field"><span>' . hsc($label) . '</span><select name="' . hsc($name) . '"' .
+            $this->familyFieldAttributes($name, $label) . '>';
         foreach ($options as $option => $text) {
             $selected = $option === $value ? ' selected="selected"' : '';
             $html .= '<option value="' . hsc($option) . '"' . $selected . '>' . hsc($text) . '</option>';
@@ -669,7 +687,7 @@ class helper_plugin_awgenealogy extends Plugin
             if (trim($fields[$key] ?? '') !== '') $hasSources = true;
         }
         $html = '<details class="awg-fact-sources"' . ($hasSources ? ' open="open"' : '') .
-            '><summary>Attach sources to dates and places (optional)</summary>';
+            '><summary' . $this->familyFieldAttributes($prefix . '[born_source]', 'Attach sources to dates and places (optional)') . '>Attach sources to dates and places (optional)</summary>';
         foreach ([
             'born_source' => 'Birth date source',
             'birthplace_source' => 'Birthplace source',
@@ -683,16 +701,23 @@ class helper_plugin_awgenealogy extends Plugin
 
     private function personLookupHtml($name, $idName, $label, $value, $id, $hint, $linkOnly = false, $disabled = false)
     {
+        // IDs exist before script initialization and remain unique even if a page
+        // includes more than one form. Client-created child rows get fresh IDs.
+        static $serial = 0;
+        $uid = 'awg-person-' . ++$serial;
+        $context = $this->familyFieldContext($name);
+        $visibleLabel = $context === '' ? $label : $label . ' — ' . $context;
+        $clear = $context === '' ? 'Clear person selection' : 'Clear person selection — ' . $context;
         $disabledAttr = $disabled ? ' disabled="disabled"' : '';
-        $readonlyAttr = ($id !== '' || $linkOnly) ? ' readonly="readonly"' : '';
+        $readonlyAttr = $id !== '' ? ' readonly="readonly"' : '';
         return '<div class="awg-person-lookup" data-link-only="' . ($linkOnly ? 'true' : 'false') . '">' .
             '<input type="hidden" class="awg-person-id" name="' . hsc($idName) . '" value="' . hsc($id) . '"' . $disabledAttr . ' />' .
-            '<div class="awg-person-control"><label class="awg-family-field"><span>' . hsc($label) .
+            '<div class="awg-person-control"><label class="awg-family-field"><span class="awg-person-label" data-awg-label="' . hsc($label) . '">' . hsc($visibleLabel) .
             '</span><input type="text" class="awg-person-input" name="' . hsc($name) . '" value="' . hsc($value) .
-            '" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false"' . $readonlyAttr . $disabledAttr . ' /></label>' .
-            '<div class="awg-person-suggestions" role="listbox" hidden></div></div>' .
-            '<p class="awg-person-message" role="status">' . hsc($hint) . '</p>' .
-            '<button type="button" class="button awg-person-clear" hidden' . $disabledAttr . '>Clear person selection</button></div>';
+            '" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="' . $uid . '-options" aria-describedby="' . $uid . '-hint"' . $readonlyAttr . $disabledAttr . ' /></label>' .
+            '<div class="awg-person-suggestions" id="' . $uid . '-options" role="listbox" aria-label="' . hsc($visibleLabel . ' matches') . '" hidden></div></div>' .
+            '<p class="awg-person-message" id="' . $uid . '-hint" role="status">' . hsc($hint) . '</p>' .
+            '<button type="button" class="button awg-person-clear" data-awg-label="Clear person selection"' . ($id === '' ? ' hidden' : '') . $disabledAttr . '>' . hsc($clear) . '</button></div>';
     }
 
     private function familyMemberInput($role, $label, $ref, $fromId, $parentRole)
@@ -714,10 +739,10 @@ class helper_plugin_awgenealogy extends Plugin
                 'Choose a match to link an existing person. Otherwise, a new person page will be created when you save.'
             ) .
             '<label class="awg-person-profile-update" hidden><input type="checkbox" name="' . hsc($role) .
-            '[update_profile]" value="1" /> Also update this person’s profile with the details below</label>' .
+            '[update_profile]" value="1"' . $this->familyFieldAttributes($role . '[update_profile]', 'Also update this person’s profile with the details below') . ' /> Also update this person’s profile with the details below</label>' .
             '<input type="hidden" name="parent_roles[' . hsc($role) . ']" value="' . hsc($parentRole) . '" />' .
             '<div class="awg-person-profile-fields"><details class="awg-family-details"' . ($hasDetails ? ' open="open"' : '') .
-            '><summary>Dates, places, and source citations (optional)</summary>' .
+            '><summary' . $this->familyFieldAttributes($role . '[born]', 'Dates, places, and source citations (optional)') . '>Dates, places, and source citations (optional)</summary><p class="awg-family-hint">Use a year or full date; leave unknown details blank.</p>' .
             '<div class="awg-pair">' .
             $this->familyInput($role . '[born]', 'Born', $f['born'] ?? '', 'Year or date') .
             $this->familyInput($role . '[birthplace]', 'Birthplace', $f['birthplace'] ?? '') . '</div>' .
@@ -737,7 +762,8 @@ class helper_plugin_awgenealogy extends Plugin
         foreach (['sex', 'born', 'birthplace', 'died', 'deathplace', 'born_source', 'birthplace_source', 'died_source', 'deathplace_source'] as $key) {
             if (trim($f[$key] ?? '') !== '') $hasDetails = true;
         }
-        $html = '<div class="awg-child-row">' .
+        $childLabel = 'Child ' . ($index + 1);
+        $html = '<fieldset class="awg-child-row"><legend>' . $childLabel . '</legend>' .
             $this->personLookupHtml(
                 'children[' . $index . '][name]',
                 'children[' . $index . '][id]',
@@ -751,9 +777,9 @@ class helper_plugin_awgenealogy extends Plugin
                 self::CHILD_RELATIONSHIPS,
                 $relationship
             ) . '<label class="awg-person-profile-update" hidden><input type="checkbox" name="children[' . $index .
-            '][update_profile]" value="1" /> Also update this person’s profile with these details and biological parent links</label>' .
+            '][update_profile]" value="1"' . $this->familyFieldAttributes('children[' . $index . '][update_profile]', 'Also update this person’s profile with these details and biological parent links') . ' /> Also update this person’s profile with these details and biological parent links</label>' .
             '<div class="awg-person-profile-fields"><details class="awg-family-details"' . ($hasDetails ? ' open="open"' : '') .
-            '><summary>Profile details and sources (optional)</summary>' .
+            '><summary' . $this->familyFieldAttributes('children[' . $index . '][born]', 'Profile details and sources (optional)') . '>Profile details and sources (optional)</summary><p class="awg-family-hint">Use a year or full date; leave unknown details blank.</p>' .
             $this->familyInput('children[' . $index . '][sex]', 'Sex (optional)', $f['sex'] ?? '', 'For example, F or M') .
             '<div class="awg-pair">' .
             $this->familyInput('children[' . $index . '][born]', 'Born', $f['born'] ?? '', 'Year or date') .
@@ -762,7 +788,7 @@ class helper_plugin_awgenealogy extends Plugin
             $this->familyInput('children[' . $index . '][died]', 'Died', $f['died'] ?? '', 'Year or date') .
             $this->familyInput('children[' . $index . '][deathplace]', 'Place of death', $f['deathplace'] ?? '') . '</div>' .
             $this->citationFields('children[' . $index . ']', $f) . '</details></div>' .
-            '<button type="button" class="button awg-remove-child">Remove child</button></div>';
+            '<button type="button" class="button awg-remove-child">Remove child ' . ($index + 1) . '</button></fieldset>';
         return $html;
     }
 
@@ -785,7 +811,7 @@ class helper_plugin_awgenealogy extends Plugin
         $hasFamilyNotes = trim($f['sources'] ?? '') !== '' || trim($f['notes'] ?? '') !== '';
         $intro = $prefill !== null
             ? 'Starting with ' . hsc($prefill) . '. Add another parent or partner, children, and any details you have.'
-            : 'Start with the names you know. Enter up to two parents or partners and their children; dates, places, and sources are optional.';
+            : 'Start with a title and the names you know. Enter up to two parents or partners and their children. Dates, places, and sources are optional. You can save with incomplete details and return later.';
         $html = $this->genealogyNavHtml('families') .
             '<div class="awg-family-editor" data-people="' . $this->personPickerData(true) . '"><p class="awg-family-intro">' . $intro . '</p>' .
             '<form class="awg-family-form" method="post" action="#">' .
@@ -793,7 +819,7 @@ class helper_plugin_awgenealogy extends Plugin
             '<input type="hidden" name="mode" value="' . ($isNew ? 'newfamily' : 'savefamily') . '" />' .
             '<input type="hidden" name="id" value="' . hsc($pageId) . '" />' .
             '<input type="hidden" name="sectok" value="' . hsc(getSecurityToken()) . '" />' .
-            '<div class="awg-family-title">' . $this->familyInput('title', 'Family Group Sheet title', $f['title'] ?? '', 'For example, Doe family') . '</div>' .
+            '<div class="awg-family-title">' . $this->familyInput('title', 'Family Group Sheet title (required)', $f['title'] ?? '', 'For example, Doe family', true) . '</div>' .
             '<div class="awg-family-parents">' .
             $this->familyMemberInput('father', 'Parent or partner 1', $f['father'] ?? '', $pageId, $parent1Role) .
             $this->familyMemberInput('mother', 'Parent or partner 2', $f['mother'] ?? '', $pageId, $parent2Role) . '</div>' .
@@ -804,7 +830,7 @@ class helper_plugin_awgenealogy extends Plugin
             $this->familyInput('union_source', 'Relationship source', $f['union_source'] ?? '', 'Record, archive, page number, or URL') .
             '</fieldset>' .
             '<p class="awg-family-hint">Relationships are saved on this sheet. Existing person pages stay unchanged unless you opt in for that person; for a biological child, opting in also updates parent links. Older parent links are not removed.</p>' .
-            '<fieldset class="awg-family-children"><legend>Children</legend><div class="awg-child-rows">';
+            '<fieldset class="awg-family-children"><legend>Children (optional)</legend><p class="awg-family-hint">Leave a child’s name blank if you have no children to add. Removing a child from this sheet does not delete their person page. Changes are applied when you save.</p><div class="awg-child-rows">';
         $children = [];
         foreach ($f as $key => $value) {
             if (preg_match('/^child_([0-9]+)$/', $key, $m)) {
@@ -821,12 +847,13 @@ class helper_plugin_awgenealogy extends Plugin
         foreach ($children as $child) {
             $html .= $this->familyChildInput($index++, $child['ref'], $pageId, $child['relationship']);
         }
-        $html .= '</div><button type="button" class="button awg-add-child">+ Add another child (up to 20)</button></fieldset>' .
+        $html .= '</div><p class="awg-child-status" role="status">' . $index . ($index === 1 ? ' child row' : ' child rows') . ' of 20.</p>' .
+            '<button type="button" class="button awg-add-child"' . ($index >= 20 ? ' disabled' : '') . '>Add another child (up to 20)</button></fieldset>' .
             '<details class="awg-family-notes"' . ($hasFamilyNotes ? ' open="open"' : '') .
             '><summary>Sources and research notes (optional)</summary>' .
             $this->familyTextarea('sources', 'Sources', $f['sources'] ?? '', 'Add one source per line: record, date, archive or URL, and page number') .
             $this->familyTextarea('notes', 'Research notes', $f['notes'] ?? '', 'Uncertainties, clues, or follow-up') . '</details>' .
-            '<div class="awg-family-result" role="status" aria-live="polite"></div>' .
+            '<div class="awg-family-result" role="status" aria-live="polite" tabindex="-1"></div>' .
             '<div class="awg-family-actions"><button type="submit" class="button">' . ($isNew ? 'Create Family Group Sheet' : 'Save Family Group Sheet') . '</button></div>' .
             '</form></div>';
         return $html;

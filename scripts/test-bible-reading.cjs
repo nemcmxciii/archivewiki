@@ -13,10 +13,12 @@ const document = {
   createElement: tag => ({
     tag,
     attrs: {},
+    listeners: {},
     children: [],
     append(...nodes) { this.children.push(...nodes); },
     get firstChild() { return this.children[0]; },
     setAttribute(name, value) { this.attrs[name] = value; },
+    addEventListener(name, callback) { this.listeners[name] = callback; },
   }),
 };
 const books = readFileSync(path.join(root, 'bible-catalog.json'), 'utf8');
@@ -25,7 +27,8 @@ const references = readFileSync(path.join(root, 'bible-references.js'), 'utf8')
 vm.runInNewContext(references, { window });
 const instrumented = source.replace('window.archivewikiBibleReading = install;',
   'window.readingTest = { physicalLines, fingerprint, chapterLinks, chapterOutline };');
-vm.runInNewContext(instrumented, { window, Node, TextEncoder, document, URLSearchParams });
+const location = { hash: '' };
+vm.runInNewContext(instrumented, { window, Node, TextEncoder, document, URLSearchParams, location, requestAnimationFrame: callback => callback() });
 
 const { physicalLines, fingerprint, chapterLinks, chapterOutline } = window.readingTest;
 const text = data => ({ nodeType: Node.TEXT_NODE, data });
@@ -73,7 +76,11 @@ test('adjacent chapter links identify the destination and stop at the book bound
 });
 
 test('the disclosure links to focusable headings without replacing the selected passage in the URL', () => {
-  const headings = [{ textContent: 'ALEPH' }, { textContent: ' BETH  ' }];
+  const headings = ['ALEPH', ' BETH  '].map(textContent => ({
+    textContent,
+    focus() { this.focused = true; },
+    scrollIntoView() { this.scrolled = true; },
+  }));
   const outline = chapterOutline({ querySelectorAll: () => headings });
   assert.equal(outline.tag, 'details');
   assert.equal(outline.children[0].textContent, 'Chapter outline');
@@ -86,6 +93,12 @@ test('the disclosure links to focusable headings without replacing the selected 
     assert.equal(target.hash, `#${heading.id}`);
     assert.equal(heading.tabIndex, -1);
     assert.equal(target.searchParams.get('passage'), '9-16');
+    location.hash = target.hash;
+    links[index].listeners.click({ button: 0, metaKey: true });
+    assert.equal(heading.focused, undefined);
+    links[index].listeners.click({ button: 0 });
+    assert.equal(heading.focused, true);
+    assert.equal(heading.scrolled, true);
   }
   assert.equal(chapterOutline({ querySelectorAll: () => [headings[0]] }), null);
 });

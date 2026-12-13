@@ -423,6 +423,7 @@ const APP_UI_SCRIPT: &str = concat!(r##"
 
     var form = document.createElement("form");
     form.id = "archivewiki-new-page";
+    form.noValidate = true;
     var label = document.createElement("label");
     label.htmlFor = "archivewiki-new-page-title";
     label.textContent = "Page title";
@@ -434,14 +435,14 @@ const APP_UI_SCRIPT: &str = concat!(r##"
     input.setAttribute("aria-describedby", "archivewiki-new-page-help archivewiki-new-page-status");
     var help = document.createElement("p");
     help.id = "archivewiki-new-page-help";
-    help.textContent = "Try a title like Family trip. If the page already exists, it opens without changes.";
+    help.textContent = "Try a title like Family trip. New pages use the title you enter; existing pages open without changes.";
     var button = document.createElement("button");
     button.type = "submit";
     button.textContent = "Create or open page";
     var status = document.createElement("p");
     status.id = "archivewiki-new-page-status";
     status.setAttribute("role", "status");
-    status.setAttribute("aria-live", "polite");
+    status.setAttribute("aria-atomic", "true");
     form.appendChild(label);
     form.appendChild(input);
     form.appendChild(help);
@@ -455,31 +456,46 @@ const APP_UI_SCRIPT: &str = concat!(r##"
       input.focus();
     }
 
+    var lookup = null;
     input.addEventListener("input", function () {
+      lookup?.abort();
+      lookup = null;
+      button.removeAttribute("aria-disabled");
       input.removeAttribute("aria-invalid");
       status.textContent = "";
     });
 
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
-      if (button.disabled) return;
+      if (lookup) return;
       var title = input.value.trim();
       if (!title) {
         showTitleError("Enter a page title.");
         return;
       }
 
-      button.disabled = true;
+      var request = new AbortController();
+      lookup = request;
+      // Keep the submit button focusable while the request is running.
+      button.setAttribute("aria-disabled", "true");
       status.textContent = "Preparing the page…";
+      var timeout = setTimeout(function () {
+        if (lookup !== request) return;
+        request.abort();
+        lookup = null;
+        button.removeAttribute("aria-disabled");
+        status.textContent = "The title could not be checked. Please try again.";
+      }, 8000);
       try {
         var response = await fetch("/_archivewiki/page-check", {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-          body: new URLSearchParams({ title: title })
+          body: new URLSearchParams({ title: title }),
+          signal: request.signal
         });
         var result = await response.json();
-        if (input.value.trim() !== title) return;
+        if (lookup !== request || input.value.trim() !== title) return;
         if (response.status === 422) {
           showTitleError("Use a page title that contains letters or numbers, such as Family trip.");
           return;
@@ -494,12 +510,25 @@ const APP_UI_SCRIPT: &str = concat!(r##"
         if (typeof result.exists !== "boolean") throw new Error("The page could not be checked. Please try again.");
 
         var query = new URLSearchParams({ id: result.id });
-        if (!result.exists) query.set("do", "edit");
+        if (!result.exists) {
+          query.set("do", "edit");
+          // Scope the single-use title to this new-page navigation; an existing
+          // page, draft, or namespace template must never be replaced by it.
+          try {
+            var token = String(Date.now()) + "-" + Math.random().toString(36).slice(2);
+            window.sessionStorage.setItem("archivewiki.new-page-title", JSON.stringify({ id: result.id, title: title, token: token }));
+            query.set("aw_title_seed", token);
+          } catch (_) {}
+        }
         window.location.assign("/doku.php?" + query.toString());
       } catch (_) {
-        if (title === input.value.trim()) status.textContent = "The title could not be checked. Please try again.";
+        if (lookup === request && title === input.value.trim()) status.textContent = "The title could not be checked. Please try again.";
       } finally {
-        button.disabled = false;
+        clearTimeout(timeout);
+        if (lookup === request) {
+          lookup = null;
+          button.removeAttribute("aria-disabled");
+        }
       }
     });
   }
@@ -874,10 +903,35 @@ const APP_UI_SCRIPT: &str = concat!(r##"
     summary.textContent = "On this page";
     content.querySelectorAll("a[href^='#']").forEach(function (link) {
       var heading = document.getElementById(link.getAttribute("href").slice(1));
-      if (heading && !heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+      if (!heading) return;
+      if (!heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+      // Some embedded WebKit versions scroll to a fragment without moving keyboard focus.
+      // Keep the normal link destination/history while making the next Tab follow the heading.
+      link.addEventListener("click", function (event) {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        heading.focus({ preventScroll: true });
+      });
     });
     contents.append(summary, content);
     existing.replaceWith(contents);
+  }
+
+  function labelSectionEdits() {
+    var buttons = Array.from(document.querySelectorAll("#dokuwiki__content .secedit button[title]"));
+    var labels = buttons.map(function (button) {
+      var base = button.textContent.trim();
+      var section = button.title.trim();
+      return base && section && base !== section ? base + ": " + section : base;
+    });
+    buttons.forEach(function (button, index) {
+      var label = labels[index];
+      if (!label) return;
+      // Include the visible action first; distinguish repeated section headings as well.
+      if (labels.filter(function (other) { return other === label; }).length > 1) {
+        label += " (" + (labels.slice(0, index + 1).filter(function (other) { return other === label; }).length) + ")";
+      }
+      button.setAttribute("aria-label", label);
+    });
   }
 
   __ARCHIVEWIKI_SEARCH_UI__
@@ -895,6 +949,7 @@ const APP_UI_SCRIPT: &str = concat!(r##"
     if (!window.location.pathname.endsWith("/doku.php")) return;
     enableIndexKeys();
     enablePageContents();
+    labelSectionEdits();
     labelArchiveSearch();
     if (typeof window.jQuery === "function") {
       // Run after DokuWiki has initialized the editor and its selection.
@@ -5139,6 +5194,19 @@ const AWGENEALOGY_V10_HASHES: &[(&str, &str)] = &[
     ("syntax/pedigree.php", "79e149c9df14e9f179689200e435467a5937a01707d35d536d76d324c74e5051"),
     ("syntax/person.php", "a1cf08bbbc587c1e4b66fe0d6e3bd72d3d59190c6f4cd599babfbe01dd481934"),
 ];
+const AWGENEALOGY_V11_HASHES: &[(&str, &str)] = &[
+    ("action.php", "cdb842e0f8e60b3e81f958ce8a18b2df68581fc57cd28245917b85ecc3695a88"),
+    ("helper.php", "e242026aeb48371bd023a28ee8f74dd15831e8e80b2468f3cff452d041e153b0"),
+    ("plugin.info.txt", "d46508f4e1fe9231baa8c47eb665fa54cf6f17da25ca60aba6ffceb658080929"),
+    ("print.css", "5bb3b7ac317da8ab75039d8986ac0f390fcab1436d0cd37b16173e67bb746d51"),
+    ("script.js", "2d48f1abe2489947c686b5152faebb8264aa0410e9eae9ca7e7e98349262936b"),
+    ("style.css", "e270f4390a4681bd28b516d972fb0b8247e4e40625a106176ecb15f642b6dc70"),
+    ("syntax/directory.php", "79e7610c175c81daba16469834bf14b534876d4260936bdabfcb6c097c08a9b2"),
+    ("syntax/familygroup.php", "0b0454a3ef1ee3c87cd9897be870c1a35f4d4e87195d7a4f25d546c3442312f1"),
+    ("syntax/newperson.php", "692042b3570a596839c6aa328cbecf7046960ece702b92968ce172941aa122ae"),
+    ("syntax/pedigree.php", "79e149c9df14e9f179689200e435467a5937a01707d35d536d76d324c74e5051"),
+    ("syntax/person.php", "a1cf08bbbc587c1e4b66fe0d6e3bd72d3d59190c6f4cd599babfbe01dd481934"),
+];
 const AWGENEALOGY_2026_11_26_HASHES: &[(&str, &str)] = &[
     ("action.php", "7983c8430589cbc823188942cee2567a59ac898b6cbde6a00ad24a024c3ab6aa"),
     ("helper.php", "d7723aa66dfde86b021009d38894406c766b7b56ec223989e2c9dc389feb72b9"),
@@ -5210,6 +5278,9 @@ fn upgrade_unmodified_awgenealogy(src: &Path, dst: &Path, target_root: &Path) {
             }
         }
     }
+    if plugin_matches_hash_snapshot(dst, &actual, AWGENEALOGY_V11_HASHES) {
+        return;
+    }
     let matches_known_release = plugin_matches_hash_snapshot(dst, &actual, AWGENEALOGY_V10_HASHES)
         || plugin_matches_hash_snapshot(dst, &actual, AWGENEALOGY_2026_11_26_HASHES)
         || plugin_matches_hash_snapshot(dst, &actual, AWGENEALOGY_V9_HASHES)
@@ -5259,6 +5330,11 @@ const AWPORTFOLIO_V3_FILES: &[(&str, &str)] = &[
     ("syntax/records.php", include_str!("starter/legacy/awportfolio_v3/syntax/records.php")),
 ];
 
+const AWPORTFOLIO_V4_FILES: &[(&str, &str)] = &[
+    ("plugin.info.txt", include_str!("starter/legacy/awportfolio_v4/plugin.info.txt")),
+    ("syntax/records.php", include_str!("starter/legacy/awportfolio_v4/syntax/records.php")),
+];
+
 /// Upgrade only the original bundled Portfolio summary plugin; preserve locally edited plugin files.
 fn upgrade_unmodified_awportfolio(src: &Path, dst: &Path, target_root: &Path) {
     if !dst.is_dir() { return; }
@@ -5269,6 +5345,7 @@ fn upgrade_unmodified_awportfolio(src: &Path, dst: &Path, target_root: &Path) {
         AWPORTFOLIO_V1_FILES,
         AWPORTFOLIO_V2_FILES,
         AWPORTFOLIO_V3_FILES,
+        AWPORTFOLIO_V4_FILES,
     ]
     .iter()
     .any(|snapshot| {
@@ -7117,12 +7194,12 @@ fn build_menu(
         &PredefinedMenuItem::separator(),
         &MenuItem::with_id("wikisfolder", "Show Wikis Folder in Finder", true, None),
     ])?;
-    let snapshots = Submenu::new("Snapshots & Verification (Advanced)", true);
+    let snapshots = Submenu::new("Snapshots && Verification (Advanced)", true);
     snapshots.append_items(&[
         &MenuItem::with_id("snapshot", "Create Archive Snapshot…", true, None),
         &MenuItem::with_id("verifysnap", "Verify Snapshot…", true, None),
     ])?;
-    let backups = Submenu::new("Back Up & Restore", true);
+    let backups = Submenu::new("Back Up && Restore", true);
     backups.append_items(&[
         &MenuItem::with_id("backup", "Back Up Now", true, acc(Modifiers::META | Modifiers::SHIFT, Code::KeyB)),
         &backup_item,
@@ -8516,7 +8593,7 @@ mod tests {
         assert!(plugin_matches_hash_snapshot(
             &source,
             &files,
-            super::AWGENEALOGY_V10_HASHES
+            super::AWGENEALOGY_V11_HASHES
         ));
     }
 
@@ -8541,6 +8618,7 @@ mod tests {
             ("v1", super::AWPORTFOLIO_V1_FILES),
             ("v2", super::AWPORTFOLIO_V2_FILES),
             ("v3", super::AWPORTFOLIO_V3_FILES),
+            ("v4", super::AWPORTFOLIO_V4_FILES),
         ] {
             let original = plugin_root.join(format!("awportfolio-{version}"));
             std::fs::create_dir_all(&original).unwrap();
@@ -8550,7 +8628,10 @@ mod tests {
                 std::fs::write(path, contents).unwrap();
             }
             super::upgrade_unmodified_awportfolio(&source, &original, &plugin_root);
-            assert!(original.join("syntax/records.php").exists());
+            assert_eq!(
+                std::fs::read(original.join("syntax/records.php")).unwrap(),
+                std::fs::read(source.join("syntax/records.php")).unwrap(),
+            );
             assert!(!original.join("syntax/residential.php").exists());
         }
 

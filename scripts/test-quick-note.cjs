@@ -6,9 +6,10 @@ const vm = require('node:vm');
 
 const script = readFileSync(path.join(__dirname, '../src/quick-note.js'), 'utf8');
 const install = '  if (document.readyState === "loading")';
-const model = script.slice(0, script.lastIndexOf(install)) + '  return { formatNote, readNote, readBody, noteEditingContext };\n})();';
-const { formatNote, readNote, readBody, noteEditingContext } = vm.runInNewContext(model, {
+const model = script.slice(0, script.lastIndexOf(install)) + '  return { formatNote, readNote, readBody, noteEditingContext, normalizeStudyTags, showBody };\n})();';
+const { formatNote, readNote, readBody, noteEditingContext, normalizeStudyTags, showBody } = vm.runInNewContext(model, {
   Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
+  document: { createElement: tag => domElement(tag) },
 });
 const defaultTitle = 'Quick note · 2026-12-04 at 11:42';
 const legacyTitle = 'note 2026-12-04 114200 01ab23cd';
@@ -103,4 +104,68 @@ test('published and filed notes remain eligible, with partial and historical edi
   assert.equal(context('research_notes', { suffix: 'next section' }), null);
   assert.equal(context('research_notes', { rev: '1796310000' }), null);
   assert.equal(context('research_notes', {}, 'draft'), null);
+});
+
+function domElement(tag) {
+  return {
+    nodeType: 1, tagName: tag.toUpperCase(), childNodes: [], style: {}, dataset: {},
+    append(...children) { this.childNodes.push(...children.map(child => typeof child === 'string' ? text(child) : child)); },
+    replaceChildren() { this.childNodes = []; },
+  };
+}
+
+const studyTemplate = readFileSync(path.join(__dirname, '../src/starter/bible/notes/entry/_template.txt'), 'utf8').trimEnd() + '\n';
+const studyNote = source => readNote(source, 'passage john c3 v16 18', 'Study Note', true);
+const studySource = model => formatNote(model, 'Study Note');
+
+test('the built-in topic and passage study templates retain all guided headings, tag and permanent verse link', () => {
+  const passage = studyTemplate.replace('====== Study Note ======', '====== John 3:16–18 ======\n\nPassage: [[bible:john:3#verse_16_18|John 3:16–18]]');
+  const topic = studyNote(studyTemplate);
+  assert.equal(topic.title, 'Study Note');
+  assert.equal(topic.studyTags, '');
+  assert.equal(topic.studyTagAt, 0);
+  const recovered = studyNote(passage);
+  assert.equal(recovered.title, 'John 3:16–18');
+  assert.equal(recovered.studyTagAt, 1);
+  assert.equal(recovered.blocks[0].runs[1].link, 'bible:john:3#verse_16_18');
+  assert.equal(studySource(topic), studyTemplate);
+  assert.equal(studySource(recovered), passage);
+  recovered.studyTags = 'faith grace';
+  recovered.blocks.splice(2, 0, { type: 'paragraph', runs: [{ text: 'A new observation.', bold: false }] });
+  const updated = studySource(recovered);
+  assert.match(updated, /\{\{tag>bible-study faith grace\}\}/);
+  assert.match(updated, /Passage: \[\[bible:john:3#verse_16_18\|John 3:16–18\]\]/);
+  assert.match(updated, /===== Observations =====\n\nA new observation\./);
+  assert.equal(studySource(studyNote(updated)), updated);
+});
+
+test('study topic tags validate safe names, preserve position and leave advanced markup to the wiki editor', () => {
+  assert.equal(normalizeStudyTags(' faith\tprayer-and-hope   любовь '), 'faith prayer-and-hope любовь');
+  assert.equal(normalizeStudyTags(''), '');
+  assert.equal(normalizeStudyTags('faith}} {{other>bad'), null);
+  assert.equal(normalizeStudyTags('one,two'), null);
+  assert.equal(studyNote(studyTemplate.replace('{{tag>bible-study}}', '{{tag>bible-study faith_hope}}')).studyTags, 'faith_hope');
+  assert.equal(studyNote(studyTemplate.replace('{{tag>bible-study}}', '{{tag>bible-study other}}}')), null);
+  assert.equal(studyNote(studyTemplate + '\n{{another_plugin>opaque}}\n'), null);
+  assert.equal(studyNote('====== Study Note ======\n\n[[bible:john:3#not_a_verse|Other anchor]]\n'), null);
+  assert.equal(studyNote('====== Study Note ======\n\n[[https://example.com#verse_16|External anchor]]\n'), null);
+  assert.equal(read(studyTemplate), null);
+  const chapterNote = studyNote(studyTemplate.replace('====== Study Note ======', '====== Topic ======\n\nPassage: [[bible:john:3|John 3]]'));
+  assert.equal(chapterNote.blocks[0].runs[1].link, 'bible:john:3');
+  const fields = { id: 'bible:notes:entry:passage_john_c3_v16_18', rev: '0', prefix: '.', suffix: '' };
+  assert.equal(noteEditingContext({ elements: { namedItem: name => ({ value: fields[name] }) } }, 'edit').isStudyNote, true);
+});
+
+test('empty study headings create writable paragraphs without changing the untouched source', () => {
+  const recovered = studyNote(studyTemplate);
+  const body = domElement('div');
+  const first = showBody(body, recovered.blocks, true);
+  assert.equal(first, body.childNodes[1]);
+  assert.deepEqual(body.childNodes.map(child => child.tagName), ['H2', 'P', 'H2', 'P', 'H2', 'P', 'H2', 'P']);
+  assert.equal(studySource({ ...recovered, blocks: readBody(body) }), studyTemplate);
+  first.replaceChildren();
+  first.append('An observation from a keyboard.');
+  const edited = studySource({ ...recovered, blocks: readBody(body) });
+  assert.match(edited, /===== Observations =====\n\nAn observation from a keyboard\./);
+  assert.match(edited, /\{\{tag>bible-study\}\}/);
 });

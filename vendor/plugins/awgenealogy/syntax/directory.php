@@ -37,7 +37,7 @@ class syntax_plugin_awgenealogy_directory extends SyntaxPlugin
             return true;
         }
 
-        $renderer->doc .= '<div class="awg-directory"><label class="awg-directory-search"><span>Find a person</span>' .
+        $renderer->doc .= '<div class="awg-directory"><label class="awg-directory-search"><span>Find a person by name, date, or place</span>' .
             '<input type="search" class="awg-people-search" placeholder="Search names, dates, or places" autocomplete="off" /></label>' .
             '<p class="awg-directory-count" role="status">' . count($people) . (count($people) === 1 ? ' person' : ' people') . '</p>' .
             '<ul class="awg-people-list">';

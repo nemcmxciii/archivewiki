@@ -42,7 +42,7 @@ To verify the download, put both files in the same folder, open Terminal in that
 the exact one you downloaded):
 
 ```bash
-shasum -a 256 -c ArchiveWiki-v0.3.0-macOS-arm64.dmg.sha256
+shasum -a 256 -c ArchiveWiki-v0.4.0-macOS-arm64.dmg.sha256
 ```
 
 Continue only when the checksum reports `OK`. Quit any running copy of ArchiveWiki, open the DMG, drag the app to
@@ -87,7 +87,7 @@ Maintainer release process:
 1. Update the package version and Cargo lockfile and add a changelog entry. Submit the changes in a pull request to `main`.
 2. Wait for **ArchiveWiki dependency review**, **ArchiveWiki validation**, and **ArchiveWiki build** to pass, with the branch
    up to date. Merge the pull request; never bypass the required checks or push directly to `main`.
-3. Fetch the updated `main` and create the matching version tag on its tested commit (for example, `v0.3.0`).
+3. Fetch the updated `main` and create the matching version tag on its tested commit (for example, `v0.4.0`).
    Push only that tag. The tag build runs validation again and verifies that the source is on `main` and the tag matches
    the package version.
 4. Confirm the release workflow succeeded and that GitHub Releases contains the versioned DMG and its SHA-256 checksum.
@@ -270,11 +270,11 @@ with their Deuterocanonical additions, alongside the standard WEB editions. [Wor
   Examples stay visible as you type. In a book with one chapter, you can write `Jude 5` for Jude 1:5.
   If a chapter is open, you can enter just a verse or range, such as `16–18`. You can also browse by book and chapter.
 - Choose **Study this chapter** or select the study link that names your passage, such as **Study John 3:16–18**.
-  The same action is available in the **Selected passage** box immediately before the first selected verse.
+  The **Write a study note for…** link is available in the **Selected passage** box immediately before the first selected verse.
   The note links back to its passage and has sections for observations, questions, reflection, and related passages.
   Choosing the same reference opens the same note. Use **Recover draft** to restore unfinished writing, or **Save** to keep it in the wiki.
 - Open **Study notes** to browse saved notes or choose **Create a topic note** for a subject that spans several passages.
-  Add topic tags after `bible-study` in a note to organize studies by subject. Guided sections work immediately. To add
+  In the visual editor, add topic tags in **Topic tags (optional)** to organize studies by subject; the Bible study tag is included automatically. Guided sections work immediately. To add
   structured fields and filters, follow **Set up the study fields**.
 
 ## Search
@@ -290,7 +290,7 @@ window, even while the app lock is on.
 - The Journal page includes short prompts organized by category. Choose **Use this prompt** to open today's entry and add the prompt below any existing text. You can also save your own prompts under a category. Custom prompts are stored locally in this Mac's browser storage and kept separate for each wiki.
 - **Global shortcut ⌃⌥⌘N** does the same as New Note even while another app is in front (toggle in the File menu). If macOS or another
   app already uses that combination, it's silently skipped. While the app is locked, the shortcut does nothing.
-- While editing, **Draft saved** confirms ArchiveWiki has saved your current page text as an unpublished draft. ArchiveWiki checks the draft when you close the window or navigate from the editor with actions such as **New Note**, **Home**, or **Wiki Menu**. On Home, **Resume a draft** lists each draft with its title, a short excerpt when available, and when you last edited it. Choose **Continue draft** to return to writing or **Compare or discard** to review the changes. If the saved page changed after you started writing, continuing opens the comparison. Use **Go to draft actions** to skip past the comparison to its controls. **Save** publishes the page and clears its draft. **Cancel** discards it.
+- While editing, **Draft saved** confirms ArchiveWiki has saved your current page text as an unpublished draft. ArchiveWiki checks the draft when you close the window or navigate from the editor with actions such as **New Note**, **Home**, or **Wiki Menu**. On Home, **Resume a draft** lists each draft with its title, a short excerpt when available, and when you last edited it. Choose **Continue draft** to return to writing or **Review options for draft** to review the changes. If the saved page changed after you started writing, continuing opens the comparison. Use **Go to draft actions** to skip past the comparison to its controls. **Save** publishes the page and clears its draft. **Cancel editing** asks before discarding unsaved writing.
 - **Simple writing view** brings common formatting controls together and hides the full editing toolbar. You can switch views at any time. Both views edit the same page text, including its DokuWiki formatting marks.
 - **Preview** moves keyboard focus to the rendered preview. Choose **Return to editing** to place focus back in the writing area.
 
@@ -369,7 +369,7 @@ bash scripts/bundle.sh
 `scripts/test-router.sh` exercises session protection and the password-reset exception. `scripts/test-drafts.sh` checks that drafts
 survive a server relaunch and can be resumed, compared, saved, or discarded. `scripts/test-note-filing.sh` checks moves, links, and name collisions. `scripts/test-editor-drafts.cjs` checks the editor's draft
 behavior. `scripts/test-bible-references.cjs` covers passage lookup. The catalog and layout checks verify the bundled books,
-chapters, and reading metadata. The Quick Note and search tests cover formatting, keyboard navigation, and delayed search responses. The Bible study tests cover drafts, links, and chapter formatting. The build workflow runs these checks
+chapters, and reading metadata. The Quick Note and search tests cover formatting, keyboard navigation, and delayed search responses. The Bible study tests cover drafts, links, and chapter formatting. The file activity tests verify distinct actions and focus; the Genealogy WebKit test checks keyboard and focus with the bundled plugin. The build workflow runs these checks
 before packaging. Backup creation, checksum verification, and transactional recovery also have Rust regression tests;
 `scripts/test-preservation-lock.sh` checks backup coordination with active PHP requests. Rebuild and install the app to apply changes to the embedded router, reader, or starter pages.
 
@@ -384,7 +384,7 @@ and configuration were retained. It does not open the live wiki or execute archi
 `ARCHIVEWIKI_DRILL_REQUIRE_CHECKSUMS=1` to require both a matching companion checksum and a valid internal manifest.
 For a full interactive recovery drill, follow the [backup guide](docs/BACKUP_AND_RECOVERY.md) and import into a separately named wiki.
 
-For a release check, use a disposable wiki. Resume a formatted Quick Note after quitting, add a link to another page, then save, file, and reopen the note. Find the note by title at 200% zoom. Follow a backup from its first message to the file in Finder. Check these tasks using the keyboard, VoiceOver, and Voice Control. Test that errors explain what to do next.
+For keyboard, VoiceOver, Voice Control, cognitive accessibility, and enlarged-text checks, follow the [accessibility testing guide](docs/ACCESSIBILITY.md). Use a disposable wiki for any workflow that writes or removes data.
 
 To regenerate reading metadata offline, run `python3 scripts/generate-bible-layout.py /path/to/WEB.zip`. The generator verifies
 the checksum of the USFX file inside the archive against the bundled edition. The publisher’s current download may be a newer edition. The layout

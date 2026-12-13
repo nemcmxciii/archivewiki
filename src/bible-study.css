@@ -10,6 +10,7 @@
 .aw-bible-controls input { flex: 1 1 12rem; max-width: 27rem; min-width: 0; }
 .aw-bible-controls input, .aw-bible-controls button { min-height: 2rem; }
 .aw-bible-actions { margin-top: .5rem; }
+.aw-bible-actions a { display: inline-flex; align-items: center; min-block-size: 2rem; }
 #aw-bible-passage-status { margin: .35rem 0 0; }
 #aw-bible-passage-status:empty { margin: 0; }
 .aw-bible-verse { scroll-margin-top: calc(var(--aw-terminal-toolbar-height, 0px) + .75rem); }

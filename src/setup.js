@@ -24,6 +24,35 @@
     return group;
   }
 
+  function describe(input, message, id) {
+    var help = paragraph(message);
+    help.id = id;
+    help.className = "archivewiki-setup-help";
+    input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), id].filter(Boolean).join(" "));
+    return help;
+  }
+
+  function clarifyOptions(group, helpName) {
+    // DokuWiki's source paragraphs and repeated [?] links do not identify the
+    // radio/checkbox groups or their help destinations for voice navigation.
+    var description = group.querySelector(":scope > p");
+    if (description) {
+      var legend = document.createElement("legend");
+      legend.textContent = description.textContent;
+      description.replaceWith(legend);
+    }
+    for (var label of group.querySelectorAll("label")) {
+      var link = label.querySelector("a");
+      if (!link) continue;
+      var option = label.textContent.replace(link.textContent, "").trim();
+      link.textContent = helpName || "About " + option;
+      link.lang = "en";
+      link.classList.add("archivewiki-setup-option-help");
+      label.after(link);
+    }
+    return group;
+  }
+
   function start(title) {
     var main = document.createElement("main");
     main.className = "archivewiki-setup";
@@ -72,6 +101,7 @@
     next.className = "archivewiki-setup-action";
     next.href = signIn ? "/doku.php?id=start&do=login" : "/doku.php?id=start";
     next.textContent = signIn ? "Sign in to ArchiveWiki" : "Open ArchiveWiki";
+    next.lang = "en";
     next.addEventListener("click", function () { writeState("first-note"); });
     complete.append(paragraph(signIn ? "Use the account you just created, then write your first note from Home." : "Open Home to write your first note."), next);
     document.title = "Your wiki is ready · ArchiveWiki";
@@ -92,6 +122,9 @@
   var hiddenInputs = Array.from(form.querySelectorAll('input[type="hidden"]'));
   var knownFields = [title, ...accountFields, acl, policy, registration, reporting, license, submit];
   if (!knownFields.every(Boolean)) return;
+  var fieldLabels = accountFields.map(function (input) { return form.querySelector('label[for="' + input.id + '"]'); });
+  var privacyLabel = form.querySelector('label[for="policy"]');
+  if (!fieldLabels.every(Boolean) || !privacyLabel) return;
 
   var errors = form.parentElement.querySelector(":scope > ul");
   if (!errors) {
@@ -101,7 +134,7 @@
 
   var setup = start(profileName ? "Set up " + profileName : "Set up ArchiveWiki");
   setup.appendChild(paragraph("Your wiki is stored on this Mac. Set up an account, then choose who can use it."));
-  var account = fieldset("1 of 2 · Wiki account", paragraph("Use a separate wiki username and password. The email is kept in your wiki and can be used for password reset if you set up mail delivery."));
+  var account = fieldset("Step 1 of 2 · Wiki account", paragraph("Use a separate wiki username and password. All account fields shown below are required."));
   if (profileName && profileName !== "0") {
     title.value = profileName;
     title.type = "hidden";
@@ -114,18 +147,26 @@
   var accountLabels = ["Wiki username", "Name shown in the wiki", "Email address", "Wiki password", "Confirm wiki password"];
   var autocomplete = ["username", "name", "email", "new-password", "new-password"];
   var credentials = document.createElement("div");
+  credentials.className = "archivewiki-setup-credentials";
   accountFields.forEach(function (input, index) {
-    var label = form.querySelector('label[for="' + input.id + '"]');
+    var label = fieldLabels[index];
     if (index === 2) input.type = "email";
+    if (index === 0 || index === 2) {
+      input.autocapitalize = "none";
+      input.spellcheck = false;
+    }
     input.required = true;
     input.autocomplete = autocomplete[index];
     if (document.documentElement.lang === "en") label.textContent = accountLabels[index];
     credentials.append(label, input);
+    if (index === 0) credentials.appendChild(describe(input, "Use a short username without spaces. You will sign in with this name.", "archivewiki-setup-username-help"));
+    if (index === 2) credentials.appendChild(describe(input, "The email stays in your wiki. Password reset by email requires mail delivery to be configured.", "archivewiki-setup-email-help"));
+    if (index === 3) credentials.appendChild(describe(input, "Keep this password in a safe place, such as a password manager.", "archivewiki-setup-password-help"));
+    if (index === 4) credentials.appendChild(describe(input, "Enter the same password again.", "archivewiki-setup-confirm-help"));
   });
-  account.append(details("Account options", acl.closest("label"),
+  account.append(details("Account options (optional)", acl.closest("label"),
     paragraph("Turning off wiki accounts lets anyone using ArchiveWiki on this Mac read or change pages.")), credentials);
 
-  var privacyLabel = form.querySelector('label[for="policy"]');
   if (document.documentElement.lang === "en") {
     privacyLabel.textContent = "Who can use this wiki?";
     policy.options[0].text = "Anyone can read or edit";
@@ -136,8 +177,9 @@
   var privacyHelp = paragraph("These choices apply to people using ArchiveWiki on this Mac.");
   privacyHelp.id = "archivewiki-setup-privacy-help";
   policy.setAttribute("aria-describedby", privacyHelp.id);
-  var privacy = fieldset("2 of 2 · Access", privacyLabel, policy, privacyHelp);
-  privacy.appendChild(details("Advanced options", registration.closest("label"), license.closest("fieldset"), reporting.closest("fieldset")));
+  var privacy = fieldset("Step 2 of 2 · Access", privacyLabel, policy, privacyHelp);
+  privacy.appendChild(details("Advanced options (optional)", registration.closest("label"),
+    clarifyOptions(license.closest("fieldset")), clarifyOptions(reporting.closest("fieldset"), "About optional usage reporting")));
   // DokuWiki falls back to checked when a failed submission omits the reporting field.
   var reportingOff = document.createElement("input");
   reportingOff.type = "hidden";
@@ -146,6 +188,8 @@
   var back = document.createElement("button");
   back.type = "button";
   back.textContent = "Back to account";
+  back.lang = "en";
+  submit.lang = "en";
   var actions = document.createElement("div");
   actions.className = "archivewiki-setup-actions";
   actions.append(back, submit);
@@ -154,6 +198,7 @@
   if (errors) {
     var errorHeading = document.createElement("h2");
     errorHeading.textContent = "Check your setup details";
+    errorHeading.lang = "en";
     errorHeading.tabIndex = -1;
     setup.append(errorHeading, errors);
   }
@@ -161,14 +206,22 @@
   var oldHelp = document.querySelector('a[href*="web_access_security"]');
   setup.appendChild(form);
   if (languages && oldHelp) {
-    languages.setAttribute("aria-label", languages.form.textContent.split(":")[0].trim());
+    var languageForm = languages.form;
+    var labelText = Array.from(languageForm.childNodes).find(function (node) { return node.nodeType === 3 && node.textContent.trim(); });
+    var languageLabel = document.createElement("label");
+    languages.id ||= "archivewiki-installer-language";
+    languageLabel.htmlFor = languages.id;
+    languageLabel.textContent = labelText ? labelText.textContent.trim().replace(/:\s*$/, "") : "Installer language";
+    if (labelText) labelText.remove();
+    else languageLabel.lang = "en";
+    languages.before(languageLabel);
     languages.removeAttribute("onchange");
     oldHelp.removeAttribute("style");
     oldHelp.textContent = "DokuWiki security guidance";
     oldHelp.lang = "en";
     setup.appendChild(details("Installer language and help",
-      paragraph("Changing the language reloads setup. Choose a language before filling in the form."),
-      languages.form, oldHelp.parentElement));
+      paragraph("Choose a language and use the update button before filling in the form. Applying a language reloads setup."),
+      languageForm, oldHelp.parentElement));
   }
   document.title = "Set up ArchiveWiki";
   document.body.replaceChildren(setup);
@@ -203,7 +256,7 @@
     fieldError.className = "archivewiki-setup-field-error";
     if (document.activeElement === input) fieldError.setAttribute("role", "alert");
     input.setAttribute("aria-invalid", "true");
-    input.setAttribute("aria-describedby", [previousDescription, fieldError.id].filter(Boolean).join(" "));
+    input.setAttribute("aria-describedby", [fieldError.id, previousDescription].filter(Boolean).join(" "));
     (input === title ? title.closest("label") : input).after(fieldError);
     input.focus();
   }

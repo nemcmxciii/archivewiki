@@ -6,28 +6,35 @@
   font-size: 1rem;
   line-height: 1.5;
 }
-.archivewiki-setup input:not([type="checkbox"]):not([type="radio"]), .archivewiki-setup select {
+.archivewiki-setup [hidden] { display: none !important; }
+.archivewiki-setup input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), .archivewiki-setup select {
   box-sizing: border-box;
   width: 100%;
   margin: 0;
   padding: .45rem .55rem;
+  min-height: 2.75rem;
 }
 .archivewiki-setup input[type="checkbox"], .archivewiki-setup input[type="radio"] {
   margin-inline-end: .5em;
 }
 .archivewiki-setup fieldset { margin: 1rem 0; padding: .9rem; }
 .archivewiki-setup legend { font-weight: 700; padding: 0 .4em; }
+.archivewiki-setup label { display: block; }
+.archivewiki-setup-credentials label { margin-block: .85rem .2rem; font-weight: 700; }
+.archivewiki-setup-help { margin-block: .25rem .6rem; color: var(--aw-terminal-muted); }
+.archivewiki-setup-option-help { display: inline-block; margin-block: .1rem .65rem; }
 .archivewiki-setup-field-error {
   margin: .3rem 0 .6rem;
   color: var(--aw-terminal-error);
   font-weight: 700;
 }
 .archivewiki-setup details { margin: .9rem 0; }
-.archivewiki-setup summary { width: fit-content; cursor: pointer; }
+.archivewiki-setup summary { box-sizing: border-box; width: fit-content; max-width: 100%; min-height: 2.75rem; padding-block: .45rem; cursor: pointer; }
 .archivewiki-setup-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
 .archivewiki-setup button, .archivewiki-setup-action {
   box-sizing: border-box;
   padding: .55rem .85rem;
+  min-height: 2.75rem;
   border: 1px solid var(--aw-terminal-line);
 }
 .archivewiki-setup-action { display: inline-block; text-decoration: underline; }

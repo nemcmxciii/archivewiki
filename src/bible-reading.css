@@ -104,7 +104,7 @@
   font-family: var(--aw-terminal-font, monospace);
 }
 
-:is(.aw-bible-text, .aw-bible-verse, .aw-bible-translation-notes,
+:is(.aw-bible-text, .aw-bible-verse, .aw-bible-section, .aw-bible-translation-notes,
     .aw-bible-note-reference, .aw-bible-note-return) {
   scroll-margin-block-start: calc(var(--aw-terminal-toolbar-height, 3.5rem) + .75rem);
 }
@@ -115,6 +115,8 @@
     color: var(--aw-terminal-selection-text, #101b13);
     background: var(--aw-terminal-accent, #b2edac);
   }
+  .aw-bible-text:focus,
+  .aw-bible-translation-notes:focus,
   .aw-bible-text .aw-bible-verse:focus,
   .aw-bible-text .aw-bible-section:focus,
   :is(.aw-bible-skip, .aw-bible-inline-study, .aw-bible-note-reference, .aw-bible-note-return,

@@ -22,9 +22,9 @@
       const backlink = document.getElementById(`fn__${number}`);
       if (!backlink?.matches('a.fn_bot') || !notes.contains(backlink) || backlink.getAttribute('href') !== `#${reference.id}`) continue;
       reference.classList.add('aw-bible-note-reference');
-      reference.setAttribute('aria-label', `Read translation note ${number}`);
+      reference.setAttribute('aria-label', `${reference.textContent.trim()} Read translation note`);
       backlink.classList.add('aw-bible-note-return');
-      backlink.setAttribute('aria-label', `Return to the passage from translation note ${number}`);
+      backlink.setAttribute('aria-label', `${backlink.textContent.trim()} Return to the passage from translation note`);
       targets.set(reference, backlink);
       targets.set(backlink, reference);
     }

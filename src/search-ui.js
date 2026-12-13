@@ -1,3 +1,21 @@
+function distinguishArchiveTitles(matches) {
+  const names = new Map();
+  const unique = new Map();
+  for (const match of matches) {
+    if (typeof match?.id !== "string" || !match.id || typeof match.title !== "string" || !match.title.trim()) continue;
+    unique.set(match.id, match.title);
+  }
+  for (const title of unique.values()) {
+    const key = title.trim().normalize("NFC").toLowerCase();
+    names.set(key, (names.get(key) ?? 0) + 1);
+  }
+  return new Map(Array.from(unique, ([id, title]) => [id,
+    names.get(title.trim().normalize("NFC").toLowerCase()) > 1
+      ? title + " — " + id.split(":").map(part => part.replace(/_/g, " ")).join(" / ")
+      : title
+  ]));
+}
+
 async function labelArchiveSearchResults() {
   const linksById = new Map();
   for (const link of document.querySelectorAll(
@@ -8,6 +26,7 @@ async function labelArchiveSearchResults() {
     linksById.get(id).push(link);
   }
   const ids = Array.from(linksById.keys());
+  const matches = [];
   for (let index = 0; index < ids.length; index += 50) {
     const query = new URLSearchParams();
     for (const id of ids.slice(index, index + 50)) query.append("page[]", id);
@@ -15,16 +34,16 @@ async function labelArchiveSearchResults() {
       const response = await fetch("/_archivewiki/page-titles", {
         method: "POST", mode: "same-origin", body: query
       });
-      if (!response.ok) return;
-      for (const { id, title } of await response.json()) {
-        if (!title) continue;
-        for (const link of linksById.get(id) ?? []) {
-          if (link.textContent !== title) link.textContent = title;
-        }
-      }
+      if (!response.ok) break;
+      matches.push(...await response.json());
     } catch (_) {
       // DokuWiki's original result links are still usable if the labels cannot be loaded.
-      return;
+      break;
+    }
+  }
+  for (const [id, title] of distinguishArchiveTitles(matches)) {
+    for (const link of linksById.get(id) ?? []) {
+      if (link.textContent !== title) link.textContent = title;
     }
   }
 }
@@ -54,6 +73,8 @@ function labelArchiveSearch() {
   if (submit) {
     submit.textContent = "Search page text";
     submit.removeAttribute("title");
+    submit.removeAttribute("aria-label");
+    submit.removeAttribute("aria-labelledby");
   }
   if (!fallback || !form.contains(fallback)) return;
 
@@ -84,6 +105,7 @@ function labelArchiveSearch() {
       overflow-wrap: anywhere;
     }
     .search-results-form .aw-archive-search-label { display: block; }
+    .aw-archive-search-help { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
     .aw-archive-search-status { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
     .aw-archive-search-status:empty { position: absolute; }
     #aw-archive-search-results {
@@ -104,6 +126,7 @@ function labelArchiveSearch() {
       outline: 2px solid var(--aw-terminal-focus, #cef7c8);
       outline-offset: -2px;
     }
+    #aw-archive-search-results[hidden] { display: none !important; }
     @media (max-width: 40rem) {
       #dokuwiki__sitetools #dw__search.aw-title-search { float: none; width: 100%; }
     }
@@ -127,10 +150,15 @@ function labelArchiveSearch() {
   status.id = "aw-archive-search-status";
   status.setAttribute("role", "status");
   status.setAttribute("aria-atomic", "true");
+  const help = document.createElement("p");
+  help.className = "aw-archive-search-help";
+  help.id = "aw-archive-search-help";
+  help.textContent = "Type a title for suggestions, or choose Search page text to search inside pages.";
+  input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), help.id].filter(Boolean).join(" "));
   input.setAttribute("aria-controls", results.id);
   input.autocomplete = "off";
   // The core widget looks up the old popup by ID when DokuWiki initializes.
-  fallback.replaceWith(status, results);
+  fallback.replaceWith(help, status, results);
 
   let timer;
   let lookup;
@@ -150,6 +178,13 @@ function labelArchiveSearch() {
     timer = null;
     const request = new AbortController();
     lookup = request;
+    status.textContent = "Looking for matching page titles…";
+    const timeout = setTimeout(() => {
+      if (lookup !== request) return;
+      request.abort();
+      lookup = null;
+      status.textContent = "Title matches could not be loaded. Use Search page text to search within pages.";
+    }, 8000);
     try {
       const response = await fetch("/_archivewiki/page-titles?" + new URLSearchParams({ q: query }), {
         mode: "same-origin",
@@ -158,8 +193,7 @@ function labelArchiveSearch() {
       if (!response.ok) throw new Error("The title search did not complete.");
       const matches = await response.json();
       if (lookup !== request || input.value.trim() !== query) return;
-      for (const { id, title } of matches) {
-        if (!id || !title) continue;
+      for (const [id, title] of distinguishArchiveTitles(matches)) {
         const item = document.createElement("li");
         const link = document.createElement("a");
         link.href = "/doku.php?" + new URLSearchParams({ id });
@@ -170,11 +204,12 @@ function labelArchiveSearch() {
       const count = list.childElementCount;
       results.hidden = count === 0;
       status.textContent = count
-        ? count + (count === 1 ? " matching page title." : " matching page titles.") + " Press Down Arrow to browse."
+        ? count + (count === 1 ? " matching page title." : " matching page titles.") + " Use Tab or Down Arrow to browse. Escape closes the list."
         : "No matching page titles. Use Search page text to search within pages.";
     } catch (_) {
       if (lookup === request) status.textContent = "Title matches could not be loaded. Use Search page text to search within pages.";
     } finally {
+      clearTimeout(timeout);
       if (lookup === request) lookup = null;
     }
   }

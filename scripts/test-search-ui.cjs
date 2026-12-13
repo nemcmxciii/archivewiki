@@ -73,8 +73,8 @@ function fixture({ searchResults = [] } = {}) {
     window: { JSINFO: { ACT: searchResults.length ? "search" : "show" } },
     URLSearchParams,
     AbortController,
-    setTimeout(callback) {
-      scheduled.set(++timerId, callback);
+    setTimeout(callback, delay) {
+      scheduled.set(++timerId, { callback, delay });
       return timerId;
     },
     clearTimeout(id) { scheduled.delete(id); },
@@ -90,8 +90,9 @@ function fixture({ searchResults = [] } = {}) {
   });
   const panel = document.getElementById("aw-archive-search-results");
   const status = document.getElementById("aw-archive-search-status");
+  const help = document.getElementById("aw-archive-search-help");
   return {
-    input, panel, status, button, fullTextQuery, requests,
+    input, panel, status, help, button, fullTextQuery, requests,
     get focused() { return document.activeElement; },
     type(value, event = {}) {
       input.value = value;
@@ -100,10 +101,10 @@ function fixture({ searchResults = [] } = {}) {
     composing(type) { listeners.get(`input:${type}`)(); },
     focusOut(relatedTarget) { listeners.get("form:focusout")({ relatedTarget }); },
     key(target, key) { listeners.get("form:keydown")({ key, target, preventDefault() {} }); },
-    tick() {
-      const callbacks = [...scheduled.values()];
-      scheduled.clear();
-      callbacks.forEach(callback => callback());
+    tick(delay) {
+      const callbacks = [...scheduled].filter(([, entry]) => delay === undefined || entry.delay === delay);
+      callbacks.forEach(([id]) => scheduled.delete(id));
+      callbacks.forEach(([, entry]) => entry.callback());
     }
   };
 }
@@ -119,8 +120,11 @@ test("title suggestions link to wiki pages and leave page-text search available"
   assert.equal(app.input.labels[0].textContent, "Search the archive");
   assert.equal(app.input.labels[0].htmlFor, app.input.id);
   assert.equal(app.button.textContent, "Search page text");
+  assert.equal(app.input.getAttribute("aria-describedby"), app.help.id);
+  assert.match(app.help.textContent, /title for suggestions/);
   app.type("C++ & Family");
   app.tick();
+  assert.equal(app.status.textContent, "Looking for matching page titles…");
   const request = new URL(app.requests[0].url, "http://localhost");
   assert.equal(request.pathname, "/_archivewiki/page-titles");
   assert.equal(request.searchParams.get("q"), "C++ & Family");
@@ -128,7 +132,7 @@ test("title suggestions link to wiki pages and leave page-text search available"
   await waitForRequest();
   assert.equal(app.panel.hidden, false);
   assert.equal(app.panel.querySelectorAll("ul")[0].getAttribute("role"), "list");
-  assert.equal(app.status.textContent, "2 matching page titles. Press Down Arrow to browse.");
+  assert.equal(app.status.textContent, "2 matching page titles. Use Tab or Down Arrow to browse. Escape closes the list.");
   const links = app.panel.querySelectorAll("a");
   assert.deepEqual(links.map(link => link.textContent), ["Family recipe", "Bible study"]);
   assert.equal(new URL(links[0].href, "http://localhost").searchParams.get("id"), matches[0].id);
@@ -143,6 +147,34 @@ test("title suggestions link to wiki pages and leave page-text search available"
   assert.equal(app.focused, app.input);
   assert.equal(app.panel.hidden, true);
   assert.equal(app.status.textContent, "");
+});
+
+test("duplicate titles have distinct visible search labels and destinations", async () => {
+  const app = fixture();
+  app.type("notes");
+  app.tick();
+  app.requests[0].finish([
+    { id: "journal:family_notes", title: "Notes" },
+    { id: "reference:meeting_notes", title: "notes" },
+    { id: "journal:family_notes", title: "Notes" }
+  ]);
+  await waitForRequest();
+  const links = app.panel.querySelectorAll("a");
+  assert.deepEqual(links.map(link => link.textContent), ["Notes — journal / family notes", "notes — reference / meeting notes"]);
+  assert.deepEqual(links.map(link => new URL(link.href, "http://localhost").searchParams.get("id")), ["journal:family_notes", "reference:meeting_notes"]);
+  assert.match(app.status.textContent, /^2 matching/);
+});
+
+test("timed out title requests show fallback guidance and cannot reopen from a late response", async () => {
+  const app = fixture();
+  app.type("notes");
+  app.tick(250);
+  app.tick(8000);
+  assert.equal(app.requests[0].options.signal.aborted, true);
+  assert.match(app.status.textContent, /could not be loaded/);
+  app.requests[0].finish(matches);
+  await waitForRequest();
+  assert.equal(app.panel.hidden, true);
 });
 
 test("empty title searches and failures give visible, polite guidance without moving focus", async () => {
@@ -219,4 +251,14 @@ test("full-text result labels use the visible page title without changing the de
   assert.equal(full.textContent, "Family recipe");
   assert.equal(full.href, href);
   assert.equal(sparse.textContent, "start");
+});
+
+test("full-text search disambiguates distinct pages that share a heading", async () => {
+  const one = { title: "journal:notes", href: "/doku.php?id=journal:notes", textContent: "notes" };
+  const two = { title: "reference:notes", href: "/doku.php?id=reference:notes", textContent: "notes" };
+  const app = fixture({ searchResults: [one, two] });
+  app.requests[0].finish([{id: one.title, title: "Notes"}, {id: two.title, title: "Notes"}]);
+  await waitForRequest();
+  assert.equal(one.textContent, "Notes — journal / notes");
+  assert.equal(two.textContent, "Notes — reference / notes");
 });
