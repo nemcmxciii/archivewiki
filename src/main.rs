@@ -23,7 +23,7 @@ use std::{
     ffi::CString,
     fs,
     net::{SocketAddr, TcpListener, TcpStream},
-    os::unix::{ffi::OsStrExt, fs::{DirBuilderExt, PermissionsExt}, process::CommandExt},
+    os::unix::{ffi::OsStrExt, fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt}, process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     rc::Rc,
@@ -4409,62 +4409,92 @@ fn prepare_binary(p: &Path) {
     let _ = Command::new("/usr/bin/codesign").args(["--force", "--sign", "-"]).arg(p).status();
 }
 
-/// Keep a writable copy of PHP in Application Support so it can be updated without touching the signed .app.
-/// The bundled copy is (re)installed on first run, when the installed copy won't run, or when it is newer.
-fn sync_php(bundled: &Path, installed: &Path) -> Result<()> {
-    if !bundled.exists() {
-        bail!("Bundled PHP missing at {}", bundled.display());
-    }
-    let installed_ver = if installed.exists() { php_version(installed) } else { None };
-    let need = match installed_ver {
-        None => true, // missing, or present but won't start
-        Some(iv) => match (php_version(bundled).and_then(|v| parse_ver(&v)), parse_ver(&iv)) {
-            (Some(b), Some(i)) => b > i,
-            _ => false,
-        },
-    };
-    if need {
-        if let Some(dir) = installed.parent() {
-            fs::create_dir_all(dir)?;
+/// Stage a new PHP binary beside the live runtime, validate it before an atomic
+/// replacement, and keep the previous runtime intact if copying or validation fails.
+fn replace_bundled_php(
+    bundled: &Path,
+    installed: &Path,
+    validate: impl FnOnce(&Path) -> Result<bool>,
+) -> Result<()> {
+    let parent = installed.parent().context("PHP runtime folder is unavailable")?;
+    fs::create_dir_all(parent)?;
+    let stage = parent.join(format!(".php-install-{}", random_token()));
+    fs::DirBuilder::new().mode(0o700).create(&stage)?;
+    let result = (|| -> Result<()> {
+        let candidate = stage.join("php");
+        fs::copy(bundled, &candidate).context("staging bundled PHP")?;
+        fs::set_permissions(&candidate, fs::Permissions::from_mode(0o755))?;
+        if validate(&candidate)? {
+            fs::rename(&candidate, installed).context("installing verified bundled PHP")?;
         }
-        let _ = fs::remove_file(installed);
-        fs::copy(bundled, installed).context("installing bundled PHP")?;
-        fs::set_permissions(installed, fs::Permissions::from_mode(0o755))?;
-        prepare_binary(installed);
-        if php_version(installed).is_none() {
-            bail!("The bundled PHP could not be started on this Mac (macOS refused to run it).");
-        }
-    }
-    Ok(())
+        Ok(())
+    })();
+    let _ = fs::remove_dir_all(&stage);
+    result
 }
 
-/// Install DokuWiki into the writable app-support dir on first run, and re-apply the bundled copy only
-/// if it is NEWER than what's installed (so an in-app update is never overwritten by an older bundle).
-/// Existing files under data/ (your pages & media) are never overwritten. User config
-/// (conf/local.php, users.auth.php, ...) isn't in the release, so it is never touched.
+/// Keep a writable copy of PHP in Application Support so it can be updated
+/// without touching the signed app. Never replace a working newer runtime.
+fn sync_php(bundled: &Path, installed: &Path) -> Result<()> {
+    if !bundled.is_file() {
+        bail!("Bundled PHP is missing at {}", bundled.display());
+    }
+    let bundled_version = php_version(bundled);
+    let bundled_number = bundled_version.as_deref().and_then(parse_ver);
+    let installed_number = fs::symlink_metadata(installed)
+        .ok()
+        .filter(|metadata| metadata.is_file())
+        .and_then(|_| php_version(installed))
+        .and_then(|version| parse_ver(&version));
+    if matches!((installed_number, bundled_number), (Some(installed), Some(bundle)) if installed >= bundle) {
+        return Ok(());
+    }
+
+    // The app bundle may be quarantined, even when a prepared local copy can
+    // run. Validate the staged, locally signed binary before installing it.
+    let bundled_modules = php_modules(bundled);
+    replace_bundled_php(bundled, installed, |candidate| {
+        prepare_binary(candidate);
+        let version = php_version(candidate).context("The replacement PHP failed validation; the previous runtime was preserved.")?;
+        let number = parse_ver(&version).context("Invalid replacement PHP version")?;
+        if bundled_version.as_ref().is_some_and(|expected| expected != &version) {
+            bail!("The replacement PHP reports a different version; the previous runtime was preserved.");
+        }
+        let modules = php_modules(candidate).context("Could not read the replacement PHP extensions")?;
+        if bundled_modules.as_ref().is_some_and(|expected| expected != &modules) {
+            bail!("The replacement PHP has different extensions; the previous runtime was preserved.");
+        }
+        Ok(installed_number.is_none_or(|current| current < number))
+    })
+}
+
+fn bundled_wiki_update_required(bundle: &Path, wiki: &Path) -> bool {
+    wiki.join("doku.php").is_file()
+        && is_newer(&installed_version(bundle), &installed_version(wiki))
+}
+
+/// Install a new wiki or finish migrations on a current wiki. A newer engine
+/// must be staged and verified before the live tree is touched.
 fn sync_wiki(bundle: &Path, wiki: &Path) -> Result<()> {
-    if !bundle.join("doku.php").exists() {
+    if !bundle.join("doku.php").is_file() {
         bail!("Bundled DokuWiki missing at {}", bundle.display());
     }
-    let fresh = !wiki.join("doku.php").exists();
-    let bundled = fs::read_to_string(bundle.join("VERSION")).unwrap_or_default();
-    let installed = installed_version(wiki);
-    if fresh || is_newer(&bundled, &installed) {
+    if !wiki.join("doku.php").exists() {
         copy_tree(bundle, wiki, Path::new(""), &[])?;
-        if !fresh {
-            if let Err(err) = apply_deleted_list(bundle, wiki) {
-                eprintln!("Could not remove obsolete bundled DokuWiki files: {err:#}");
-            }
-        }
+    } else if bundled_wiki_update_required(bundle, wiki) {
+        bail!("The bundled DokuWiki upgrade must be staged before opening this wiki.");
     }
     install_branding(wiki);
     install_starter(wiki)?;
 
-    // First run: conf/local.php doesn't exist yet, so install.php is kept and ArchiveWiki opens DokuWiki's own
-    // setup wizard (wiki name, admin account, ACL policy). Once the wizard has written local.php, DokuWiki asks
-    // for install.php to be removed, so we do that and add our offline defaults (once).
+    // Keep the installer during first-run setup. Once configured, remove it
+    // and add our offline defaults (once).
     if wiki.join("conf").join("local.php").exists() {
-        let _ = fs::remove_file(wiki.join("install.php"));
+        match fs::remove_file(wiki.join("install.php")) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err).context("removing the completed setup installer"),
+        }
         apply_offline_defaults(wiki);
     }
     Ok(())
@@ -5563,11 +5593,20 @@ fn version_key(v: &str) -> String {
 
 fn valid_version(v: &str) -> bool {
     let b = v.as_bytes();
-    b.len() >= 10
+    (b.len() == 10 || (b.len() == 11 && b[10].is_ascii_lowercase()))
         && b[..10]
             .iter()
             .enumerate()
             .all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() })
+}
+
+fn pre_update_backup_prefix(installed: &str) -> String {
+    let key = version_key(installed);
+    if valid_version(&key) {
+        format!("pre-update-{key}")
+    } else {
+        "pre-update-unknown".to_owned()
+    }
 }
 
 /// DokuWiki versions are date-based (YYYY-MM-DD + optional hotfix letter), so string order is release order.
@@ -5593,7 +5632,7 @@ fn check_due(l: &Layout) -> bool {
 }
 
 fn curl_text(url: &str) -> Result<String> {
-    let o = Command::new("/usr/bin/curl").args(["-fsSL", "--max-time", "10", url]).output()?;
+    let o = Command::new("/usr/bin/curl").args(["-q", "--proto", "=https", "--proto-redir", "=https", "--tlsv1.2", "-fsSL", "--max-time", "10", url]).output()?;
     if !o.status.success() {
         bail!("curl failed ({})", o.status);
     }
@@ -5602,7 +5641,7 @@ fn curl_text(url: &str) -> Result<String> {
 
 fn curl_file(url: &str, out: &Path) -> Result<()> {
     let st = Command::new("/usr/bin/curl")
-        .args(["-fL", "--silent", "--show-error", "--retry", "2", "--max-time", "600", "-o"])
+        .args(["-q", "--proto", "=https", "--proto-redir", "=https", "--tlsv1.2", "-fL", "--silent", "--show-error", "--retry", "2", "--max-time", "600", "-o"])
         .arg(out)
         .arg(url)
         .status()?;
@@ -5836,23 +5875,121 @@ fn stage_php_update(l: &Layout, new_ver: &str, stage: &Path) -> Result<PathBuf> 
     Ok(bin)
 }
 
-/// Main thread, server stopped: keep the old binary as php.prev, put the new one in place.
-fn swap_php(l: &Layout, staged: &Path) -> Result<()> {
-    let prev = l.runtime.join("php.prev");
-    let _ = fs::remove_file(&prev);
-    fs::rename(&l.php, &prev).context("could not set aside the current PHP")?;
-    if let Err(e) = fs::rename(staged, &l.php).or_else(|_| fs::copy(staged, &l.php).map(|_| ())) {
-        let _ = fs::rename(&prev, &l.php);
-        return Err(e.into());
+const PHP_UPDATE_PENDING: &str = "php-update-pending";
+
+fn runtime_file_matches(path: &Path, digest: &str) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
+        && snapshot::sha256_file(path).is_ok_and(|actual| actual == digest)
+}
+
+fn commit_php_update(runtime: &Path) -> Result<()> {
+    match fs::remove_file(runtime.join(PHP_UPDATE_PENDING)) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).context("committing the PHP update"),
+    }
+    fs::File::open(runtime)?.sync_all()?;
+    Ok(())
+}
+
+fn rollback_php_update(runtime: &Path, previous_digest: &str) -> Result<()> {
+    let live = runtime.join("php");
+    let previous = runtime.join("php.prev");
+    if !runtime_file_matches(&live, previous_digest) {
+        if !runtime_file_matches(&previous, previous_digest) {
+            bail!("The previous PHP runtime could not be identified safely. Both runtime files were preserved.");
+        }
+        fs::rename(&previous, &live).context("putting back the verified previous PHP runtime")?;
+        fs::File::open(runtime)?.sync_all()?;
+    }
+    commit_php_update(runtime)
+}
+
+/// If interrupted at any point before the health check commits, resume with
+/// the exact previous runtime, not a potentially untested or older bundle.
+fn recover_php_update(runtime: &Path) -> Result<()> {
+    let marker = runtime.join(PHP_UPDATE_PENDING);
+    match fs::symlink_metadata(&marker) {
+        Ok(metadata) if metadata.is_file() && metadata.len() <= 65 => {
+            let digest = fs::read_to_string(&marker)?;
+            let digest = digest.trim();
+            if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                bail!("The interrupted PHP update marker is invalid. Runtime files were preserved.");
+            }
+            rollback_php_update(runtime, &digest.to_ascii_lowercase())?;
+        }
+        Ok(_) => bail!("The interrupted PHP update marker is invalid. Runtime files were preserved."),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            // Also recover the pre-marker format used by older versions if an
+            // interruption left only its verified previous runtime available.
+            let live = runtime.join("php");
+            let previous = runtime.join("php.prev");
+            if !live.try_exists()?
+                && fs::symlink_metadata(&previous).is_ok_and(|metadata| metadata.is_file())
+                && php_version(&previous).is_some()
+            {
+                fs::rename(&previous, &live)?;
+                fs::File::open(runtime)?.sync_all()?;
+            }
+        }
+        Err(error) => return Err(error.into()),
     }
     Ok(())
 }
 
-fn restore_php(l: &Layout) {
-    let prev = l.runtime.join("php.prev");
-    if prev.exists() {
-        let _ = fs::remove_file(&l.php);
-        let _ = fs::rename(&prev, &l.php);
+/// Main thread, server stopped. Record the old digest before changing either
+/// file; the marker survives a crash between replacement and health check.
+fn swap_php(l: &Layout, staged: &Path) -> Result<String> {
+    let previous = l.runtime.join("php.prev");
+    let marker = l.runtime.join(PHP_UPDATE_PENDING);
+    if marker.try_exists()? {
+        bail!("An earlier PHP update is still pending recovery.");
+    }
+    let digest = snapshot::sha256_file(&l.php)?;
+    let temp = l.runtime.join(format!(".php-pending-{}", random_token()));
+    let result = (|| -> Result<()> {
+        use std::io::Write;
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temp)?;
+        file.write_all(digest.as_bytes())?;
+        file.sync_all()?;
+        fs::rename(&temp, &marker)?;
+        fs::File::open(&l.runtime)?.sync_all()?;
+        match fs::remove_file(&previous) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        fs::rename(&l.php, &previous).context("setting aside the current PHP")?;
+        fs::File::open(&l.runtime)?.sync_all()?;
+        fs::rename(staged, &l.php).context("installing the verified PHP candidate")?;
+        fs::File::open(&l.runtime)?.sync_all()?;
+        Ok(())
+    })();
+    let _ = fs::remove_file(&temp);
+    result?;
+    Ok(digest)
+}
+
+fn apply_php_runtime_update(l: &Layout, staged: &Path, port: u16) -> Result<(Server, Result<()>)> {
+    let previous = match swap_php(l, staged) {
+        Ok(digest) => digest,
+        Err(error) => {
+            recover_php_update(&l.runtime).context("could not recover the previous PHP runtime")?;
+            let server = start_checked(l, port).context("could not restart the previous PHP runtime")?;
+            return Ok((server, Err(error)));
+        }
+    };
+    match start_checked(l, port).and_then(|server| {
+        commit_php_update(&l.runtime)?;
+        Ok(server)
+    }) {
+        Ok(server) => Ok((server, Ok(()))),
+        Err(error) => {
+            rollback_php_update(&l.runtime, &previous)
+                .with_context(|| format!("The PHP update failed ({error:#}) and rollback could not complete"))?;
+            let server = start_checked(l, port).context("the prior PHP was restored but could not restart")?;
+            Ok((server, Err(error)))
+        }
     }
 }
 
@@ -5866,10 +6003,15 @@ fn healthy(port: u16, token: &str) -> bool {
         .unwrap_or(false)
 }
 
+fn start_ready(l: &Layout, port: u16) -> Result<Server> {
+    let mut server = Server::start(l, port)?;
+    wait_ready(port, &mut server.child)?;
+    Ok(server)
+}
+
 /// Start PHP and confirm DokuWiki actually answers. On failure the half-started server is stopped (Drop).
 fn start_checked(l: &Layout, port: u16) -> Result<Server> {
-    let mut s = Server::start(l, port)?;
-    wait_ready(port, &mut s.child)?;
+    let s = start_ready(l, port)?;
     if !healthy(port, &l.token) {
         bail!("The wiki did not respond after the restart.");
     }
@@ -5933,6 +6075,10 @@ fn discard_update_path(path: &Path) {
 
 /// macOS exchanges sibling directories atomically or leaves both in place.
 fn exchange_wiki_trees(wiki: &Path, candidate: &Path) -> Result<()> {
+    let parent = wiki.parent().context("The wiki has no parent directory")?;
+    if candidate.parent() != Some(parent) {
+        bail!("Wiki update folders must be siblings.");
+    }
     let wiki = CString::new(wiki.as_os_str().as_bytes())?;
     let candidate = CString::new(candidate.as_os_str().as_bytes())?;
     let result = unsafe {
@@ -5947,7 +6093,9 @@ fn exchange_wiki_trees(wiki: &Path, candidate: &Path) -> Result<()> {
     if result != 0 {
         return Err(std::io::Error::last_os_error()).context("could not exchange the current and staged wiki");
     }
-    Ok(())
+    // Once the names have changed, keep both trees until the directory entry
+    // update is durable. A synchronization error must not remove the old tree.
+    fs::File::open(parent)?.sync_all().context("synchronizing the wiki update exchange")
 }
 
 fn recover_wiki_update(wiki: &Path, candidate: &Path) -> Result<()> {
@@ -5977,10 +6125,12 @@ fn stage_wiki_update(wiki: &Path, candidate: &Path, release: &Path) -> Result<()
     {
         bail!("The staged DokuWiki release is incomplete");
     }
-    match fs::remove_file(candidate.join("install.php")) {
-        Ok(()) => {}
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-        Err(err) => return Err(err).context("could not remove the staged installer"),
+    if candidate.join("conf/local.php").is_file() {
+        match fs::remove_file(candidate.join("install.php")) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err).context("could not remove the staged installer"),
+        }
     }
     Ok(())
 }
@@ -5989,17 +6139,54 @@ fn activate_wiki_update<T>(wiki: &Path, candidate: &Path, verify: impl FnOnce() 
     // The marker travels with the candidate. Until verification commits the update, launch can swap back.
     let marker = candidate.join(PENDING_WIKI_UPDATE);
     fs::OpenOptions::new().write(true).create_new(true).open(marker)?.sync_all()?;
+    fs::File::open(candidate)?.sync_all()?;
     exchange_wiki_trees(wiki, candidate)?;
     let result = verify().and_then(|running| {
         fs::remove_file(wiki.join(PENDING_WIKI_UPDATE)).context("could not commit the verified update")?;
+        fs::File::open(wiki)?.sync_all().context("synchronizing the verified update")?;
         Ok(running)
     });
     if let Err(err) = &result {
-        if let Err(recovery) = recover_wiki_update(wiki, candidate) {
+        // The previous tree is still the candidate even if removing the
+        // commit marker succeeded but synchronizing the directory failed.
+        if let Err(recovery) = exchange_wiki_trees(wiki, candidate) {
             bail!("{err:#}\n\n{recovery:#}");
         }
     }
     result
+}
+
+/// An app installation may ship a newer engine than any existing wiki. Use
+/// the same staged swap as an in-app update, including a verified safety backup.
+fn start_synced_wiki(l: &Layout, port: u16) -> Result<Server> {
+    if bundled_wiki_update_required(&l.bundle_wiki, &l.wiki) {
+        let installed = installed_version(&l.wiki);
+        let prefix = pre_update_backup_prefix(&installed);
+        preservation::prepare_request_lock(&l.profile_root.join("preservation.lock"))?;
+        backup(l, &prefix).context("Could not save a verified safety backup before upgrading the bundled DokuWiki engine. Your existing wiki was not changed.")?;
+        stage_wiki_update(&l.wiki, &l.update_candidate, &l.bundle_wiki)
+            .context("Could not stage the bundled DokuWiki update. Your existing wiki was not changed.")?;
+        let mut staged = l.clone();
+        staged.wiki = l.update_candidate.clone();
+        sync_wiki(&staged.bundle_wiki, &staged.wiki)?;
+        install_plugins(&staged);
+        // A configured wiki must answer an authenticated request before the
+        // previous tree is discarded. An unfinished setup keeps install.php.
+        let configured = staged.wiki.join("conf/local.php").is_file();
+        let checked = activate_wiki_update(&l.wiki, &l.update_candidate, || {
+            if configured {
+                start_checked(l, port)
+            } else {
+                start_ready(l, port)
+            }
+        }).context("Could not complete the bundled DokuWiki update. ArchiveWiki preserved the previous wiki and a verified safety backup; try opening again after checking the problem.")?;
+        discard_update_path(&l.update_candidate);
+        Ok(checked)
+    } else {
+        sync_wiki(&l.bundle_wiki, &l.wiki)?;
+        install_plugins(l);
+        start_ready(l, port)
+    }
 }
 
 /// A recoverable update error leaves the old wiki running. An outer error means recovery or restart failed.
@@ -6012,7 +6199,7 @@ fn apply_update(l: &Layout, release: &Path, version: &str, port: u16, server: &m
 
     server.stop();
     let result = (|| {
-        backup_unlocked(l, &format!("pre-update-{}", version_key(&installed))).context("could not save the pre-update backup")?;
+        backup_unlocked(l, &pre_update_backup_prefix(&installed)).context("could not save the pre-update backup")?;
         stage_wiki_update(&l.wiki, &l.update_candidate, release)?;
         activate_wiki_update(&l.wiki, &l.update_candidate, || start_checked(l, port))
     })();
@@ -6113,17 +6300,48 @@ impl Drop for Server {
     }
 }
 
+/// A stale numeric PID can have been reused by an unrelated process. Only
+/// signal an actual process-group leader executing our managed PHP binary.
+fn stale_runtime_process(pid: i32, expected: &Path) -> bool {
+    if pid <= 1 || unsafe { libc::getpgid(pid) } != pid {
+        return false;
+    }
+    let mut bytes = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: the buffer is writable for its entire supplied length.
+    let length = unsafe {
+        libc::proc_pidpath(pid, bytes.as_mut_ptr().cast(), bytes.len() as u32)
+    };
+    if length <= 0 {
+        return false;
+    }
+    let end = bytes.iter().position(|byte| *byte == 0).unwrap_or(bytes.len());
+    let actual = Path::new(std::ffi::OsStr::from_bytes(&bytes[..end]));
+    matches!((actual.canonicalize(), expected.canonicalize()), (Ok(actual), Ok(expected)) if actual == expected)
+}
+
 /// If a previous run was force-quit, its PHP may still hold the port.
-fn kill_stale(pidfile: &Path) {
-    let Ok(s) = fs::read_to_string(pidfile) else { return };
-    let Ok(pid) = s.trim().parse::<i32>() else { return };
-    if let Ok(out) = Command::new("ps").args(["-p", &pid.to_string(), "-o", "comm="]).output() {
-        if String::from_utf8_lossy(&out.stdout).contains("php") {
+/// Never terminate another application merely because its name includes "php".
+fn kill_stale(pidfile: &Path, expected: &Path) -> Result<()> {
+    let Ok(text) = fs::read_to_string(pidfile) else { return Ok(()) };
+    if let Ok(pid) = text.trim().parse::<i32>() {
+        if stale_runtime_process(pid, expected) {
             unsafe { libc::kill(-pid, libc::SIGTERM) };
-            thread::sleep(Duration::from_millis(300));
+            for _ in 0..20 {
+                if unsafe { libc::kill(-pid, 0) } == -1 {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+            if unsafe { libc::kill(-pid, 0) } == 0 {
+                bail!("The previous ArchiveWiki PHP server is still shutting down. Wait a moment and open ArchiveWiki again.");
+            }
         }
     }
-    let _ = fs::remove_file(pidfile);
+    match fs::remove_file(pidfile) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error).context("removing the old ArchiveWiki server marker"),
+    }
 }
 
 fn pick_port() -> u16 {
@@ -6494,6 +6712,33 @@ fn unpack_verified_archive(zip: &Path, stage: &Path) -> Result<snapshot::Archive
     snapshot::verify_staged_archive(stage, checksum)
 }
 
+// This marker travels with the replacement data tree. It bridges the gap
+// between the durable folder exchange and the subsequent server health check.
+const RESTORE_HEALTH_PENDING: &str = ".archivewiki-restore-health-pending";
+
+fn restore_health_marker(wiki: &Path) -> PathBuf {
+    wiki.join("data").join(RESTORE_HEALTH_PENDING)
+}
+
+fn mark_restore_pending(stage: &Path) -> Result<()> {
+    let marker = restore_health_marker(stage);
+    fs::OpenOptions::new().write(true).create_new(true).mode(0o600)
+        .open(&marker)?.sync_all()?;
+    fs::File::open(stage.join("data"))?.sync_all()?;
+    Ok(())
+}
+
+fn commit_restore_health(wiki: &Path) -> Result<()> {
+    fs::remove_file(restore_health_marker(wiki)).context("committing the verified restore")?;
+    fs::File::open(wiki.join("data"))?.sync_all()?;
+    Ok(())
+}
+
+fn rollback_restored_wiki(wiki: &Path, profile_root: &Path) -> Result<()> {
+    install_staged_restore(wiki, &profile_root.join("restore-previous"), &profile_root.join("restore-failed"))
+        .context("could not restore the previous wiki folders")
+}
+
 /// The target wiki is closed. Stage and validate the archive before replacing any files.
 fn restore_backup(l: &Layout, zip: &Path, save_current: bool, progress: impl Fn(String)) -> Result<Option<PathBuf>> {
     let _guard = WIKI_IO_LOCK.lock().map_err(|_| anyhow!("Wiki file operation lock is poisoned"))?;
@@ -6510,9 +6755,14 @@ fn restore_backup_unlocked(l: &Layout, zip: &Path, save_current: bool, progress:
         }
         let _ = fs::remove_file(stage.join(snapshot::MANIFEST));
         let _ = fs::remove_file(stage.join("SNAPSHOT.txt"));
+        if restore_health_marker(&stage).try_exists()? {
+            bail!("This backup contains a reserved restore marker. No wiki files were replaced.");
+        }
         let safety_copy = if save_current {
             progress(format!("Saving a safety copy of “{}”…", l.profile_name));
-            Some(backup_unlocked(l, "pre-restore").context("could not save your current wiki first")?)
+            let saved = backup_unlocked(l, "pre-restore").context("could not save your current wiki first")?;
+            mark_restore_pending(&stage)?;
+            Some(saved)
         } else {
             None
         };
@@ -6524,7 +6774,11 @@ fn restore_backup_unlocked(l: &Layout, zip: &Path, save_current: bool, progress:
         }
         Ok(safety_copy)
     })();
-    let _ = fs::remove_dir_all(&stage);
+    // A failed transaction may still need both roots in its staging folder
+    // to recover on startup. Only discard staging when no journal remains.
+    if !l.profile_root.join("restore-previous/.restore-in-progress").try_exists().unwrap_or(true) {
+        let _ = fs::remove_dir_all(&stage);
+    }
     result
 }
 
@@ -6534,10 +6788,16 @@ fn recover_profile_restore(wiki: &Path, profile_root: &Path) -> Result<()> {
     // An interrupted health-check rollback restores both sets of folders. Retry
     // placing the known previous wiki back rather than reopening the failed restore.
     if archive::recover_interrupted_restore(wiki, &failed)? {
-        archive::install_staged_restore(wiki, &previous, &failed)
+        rollback_restored_wiki(wiki, profile_root)
             .context("could not complete the interrupted restore rollback")?;
     }
     archive::recover_interrupted_restore(wiki, &previous)?;
+    // Files were exchanged but the app was interrupted before the candidate
+    // was proven healthy. Do not open an unverified replacement.
+    if restore_health_marker(wiki).try_exists()? {
+        rollback_restored_wiki(wiki, profile_root)
+            .context("could not recover the wiki after an interrupted restore health check")?;
+    }
     Ok(())
 }
 
@@ -6550,14 +6810,26 @@ fn restore_and_restart(l: &Layout, zip: &Path, port: u16, progress: impl Fn(Stri
     }
     progress(format!("Reopening “{}”…", l.profile_name));
     match start_checked(l, port) {
+        Ok(mut server) if restored.is_ok() => {
+            if let Err(error) = commit_restore_health(&l.wiki) {
+                server.stop();
+                progress(format!("Putting back the previous files for “{}”…", l.profile_name));
+                rollback_restored_wiki(&l.wiki, &l.profile_root)
+                    .with_context(|| format!("Could not commit the restored wiki ({error:#})"))?;
+                let previous = start_checked(l, port)
+                    .context("The previous wiki files were restored, but the server could not restart")?;
+                return Ok((previous, Err(format!("The verified restore could not be committed. Your previous pages and settings were put back. {error:#}"))));
+            }
+            Ok((server, restored
+                .and_then(|copy| copy.context("The safety copy wasn't returned"))
+                .map_err(|error| format!("The restore didn't complete. {error:#}"))))
+        }
         Ok(server) => Ok((server, restored
             .and_then(|copy| copy.context("The safety copy wasn't returned"))
             .map_err(|error| format!("The restore didn't complete. {error:#}")))),
         Err(start_error) if restored.is_ok() => {
             progress(format!("Restoring the previous files for “{}”…", l.profile_name));
-            let previous = l.profile_root.join("restore-previous");
-            let failed = l.profile_root.join("restore-failed");
-            install_staged_restore(&l.wiki, &previous, &failed).with_context(|| {
+            rollback_restored_wiki(&l.wiki, &l.profile_root).with_context(|| {
                 format!("The restored wiki did not start ({start_error:#}), and its previous files could not be put back")
             })?;
             let server = start_checked(l, port)
@@ -7299,28 +7571,28 @@ fn run() -> Result<()> {
     let startup_profile = active_wiki_profile(&layout.support)?;
     let startup_profiles = wiki_profiles(&layout.support)?;
     layout = layout.for_profile(&startup_profile);
-    kill_stale(&layout.pidfile);
+    kill_stale(&layout.pidfile, &layout.php)?;
     for profile in &startup_profiles {
         recover_profile_restore(&profile.wiki, &profile.root)
             .with_context(|| format!("could not recover an interrupted restore for “{}”", profile.name))?;
+        let profile_layout = layout.for_profile(profile);
+        recover_wiki_update(&profile_layout.wiki, &profile_layout.update_candidate)
+            .with_context(|| format!("could not recover an interrupted engine update for “{}”", profile.name))?;
+        discard_update_path(&profile_layout.update_candidate);
     }
-    recover_wiki_update(&layout.wiki, &layout.update_candidate)?;
-    discard_update_path(&layout.update_candidate);
+    recover_php_update(&layout.runtime)?;
     sync_php(&layout.bundle_php, &layout.php)?;
     install_auth_helper(&layout);
-    sync_wiki(&layout.bundle_wiki, &layout.wiki)?;
     for profile in &startup_profiles {
         if profile.id != startup_profile.id && profile.wiki.join("doku.php").is_file() {
             install_branding(&profile.wiki);
         }
     }
-    install_plugins(&layout);
     install_profile_session(&layout)?;
     fs::write(&layout.router, ROUTER_PHP)?;
 
     let port = pick_port();
-    let mut server = Server::start(&layout, port)?;
-    wait_ready(port, &mut server.child)?;
+    let mut server = start_synced_wiki(&layout, port)?;
 
     let origin = format!("http://127.0.0.1:{port}");
 
@@ -7455,9 +7727,23 @@ fn run() -> Result<()> {
             if let (Some(dir), Some(name)) = (dirs::download_dir(), dest.file_name().map(|n| n.to_owned())) {
                 *dest = dir.join(name);
             }
-            let message = download_start.borrow_mut().download_started(url, dest);
-            let _ = download_start_proxy.send_event(UserEvent::FileActivityRefresh(message));
-            true
+            let mut activities = download_start.borrow_mut();
+            match activities.download_started(url.clone(), dest) {
+                Ok(message) => {
+                    let _ = download_start_proxy.send_event(UserEvent::FileActivityRefresh(message));
+                    true
+                }
+                Err(_) => {
+                    activities.note_rejected_download(&url);
+                    let id = activities.next_id();
+                    let message = activities.set(id, format!(
+                        "Couldn't find a safe destination for “{}”. No file was replaced. Check Downloads and try again.",
+                        filename(dest)
+                    ), false, true, None);
+                    let _ = download_start_proxy.send_event(UserEvent::FileActivityRefresh(message));
+                    false
+                }
+            }
         })
         .with_download_completed_handler(move |url, path, succeeded| {
             if let Some(message) = download_complete.borrow_mut().download_finished(&url, path, succeeded) {
@@ -7663,38 +7949,24 @@ fn run() -> Result<()> {
             }
             Event::UserEvent(UserEvent::ApplyPhp { staged, version }) => {
                 server.stop();
-                let mut result = swap_php(&layout, &staged);
+                let result = apply_php_runtime_update(&layout, &staged, port);
                 if let Some(download_dir) = staged.parent() {
                     discard_update_path(download_dir);
                 }
-                let mut new_server = None;
-                if result.is_ok() {
-                    match start_checked(&layout, port) {
-                        Ok(s) => new_server = Some(s),
-                        Err(e) => {
-                            restore_php(&layout);
-                            result = Err(e);
-                        }
+                match result {
+                    Ok((new_server, outcome)) => {
+                        server = new_server;
+                        let _ = webview.load_url(&start_url(&layout, &origin));
+                        thread::spawn(move || match outcome {
+                            Ok(()) => info(&format!("Updated to PHP {version}.")),
+                            Err(error) => alert(&format!("The PHP update didn't work, so the previous version was restored.\n\n{error:#}")),
+                        });
+                    }
+                    Err(error) => {
+                        alert(&format!("Could not recover and restart the PHP runtime. Your wiki files remain available.\n\n{error:#}"));
+                        *control_flow = ControlFlow::Exit;
                     }
                 }
-                if new_server.is_none() {
-                    match start_checked(&layout, port) {
-                        Ok(s) => new_server = Some(s),
-                        Err(e) => {
-                            alert(&format!("Could not restart the wiki server: {e:#}"));
-                            *control_flow = ControlFlow::Exit;
-                            return;
-                        }
-                    }
-                }
-                if let Some(s) = new_server {
-                    server = s;
-                }
-                let _ = webview.load_url(&start_url(&layout, &origin));
-                thread::spawn(move || match result {
-                    Ok(()) => info(&format!("Updated to PHP {version}.")),
-                    Err(e) => alert(&format!("The PHP update didn't work, so the previous version was restored.\n\n{e:#}")),
-                });
             }
             Event::UserEvent(UserEvent::FileActivityRefresh(announcement)) =>
                 refresh_file_activity(&webview, &file_activity.borrow(), &announcement, &restoring),
@@ -8412,6 +8684,144 @@ mod tests {
         assert_eq!(std::fs::read_to_string(note).unwrap(), old_link);
         assert!(!root.join("bible/john/5.txt").exists());
         std::fs::remove_dir_all(wiki).unwrap();
+    }
+
+    #[test]
+    fn interrupted_restore_health_check_rolls_back_both_roots_and_retains_replacement() {
+        let root = std::env::temp_dir().join(format!("archivewiki-restore-health-{}", super::random_token()));
+        let wiki = root.join("wiki");
+        let stage = root.join("restore-stage");
+        let previous = root.join("restore-previous");
+        for (tree, text) in [(&wiki, "original"), (&stage, "replacement")] {
+            for top in ["data", "conf"] {
+                std::fs::create_dir_all(tree.join(top)).unwrap();
+                std::fs::write(tree.join(top).join("content.txt"), text).unwrap();
+            }
+        }
+        super::mark_restore_pending(&stage).unwrap();
+        super::install_staged_restore(&wiki, &stage, &previous).unwrap();
+        assert!(super::restore_health_marker(&wiki).is_file());
+
+        // Simulate a crash after the folder exchange and before health commit.
+        super::recover_profile_restore(&wiki, &root).unwrap();
+        for top in ["data", "conf"] {
+            assert_eq!(std::fs::read_to_string(wiki.join(top).join("content.txt")).unwrap(), "original");
+            assert_eq!(std::fs::read_to_string(root.join("restore-failed").join(top).join("content.txt")).unwrap(), "replacement");
+        }
+        assert!(!super::restore_health_marker(&wiki).exists());
+        super::recover_profile_restore(&wiki, &root).unwrap();
+        assert_eq!(std::fs::read_to_string(wiki.join("data/content.txt")).unwrap(), "original");
+
+        // After a successful health check, startup does not roll back.
+        for top in ["data", "conf"] {
+            std::fs::create_dir_all(stage.join(top)).unwrap();
+            std::fs::write(stage.join(top).join("content.txt"), "healthy replacement").unwrap();
+        }
+        super::mark_restore_pending(&stage).unwrap();
+        super::install_staged_restore(&wiki, &stage, &previous).unwrap();
+        super::commit_restore_health(&wiki).unwrap();
+        super::recover_profile_restore(&wiki, &root).unwrap();
+        assert_eq!(std::fs::read_to_string(wiki.join("data/content.txt")).unwrap(), "healthy replacement");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn interrupted_php_runtime_update_preserves_the_exact_previous_binary() {
+        let root = std::env::temp_dir().join(format!("archivewiki-php-recovery-{}", super::random_token()));
+        std::fs::create_dir(&root).unwrap();
+        let live = root.join("php");
+        let previous = root.join("php.prev");
+        let marker = root.join(super::PHP_UPDATE_PENDING);
+        std::fs::write(&live, "working runtime").unwrap();
+        std::fs::write(&previous, "unrelated earlier version").unwrap();
+        let digest = super::snapshot::sha256_file(&live).unwrap();
+        std::fs::write(&marker, &digest).unwrap();
+        // Interrupted before changing the original runtime: ignore stale php.prev.
+        super::recover_php_update(&root).unwrap();
+        assert_eq!(std::fs::read_to_string(&live).unwrap(), "working runtime");
+        assert!(!marker.exists());
+        // Interrupted after swapping a candidate but before successful health check.
+        std::fs::write(&marker, &digest).unwrap();
+        std::fs::rename(&live, &previous).unwrap();
+        std::fs::write(&live, "new unverified runtime").unwrap();
+        super::recover_php_update(&root).unwrap();
+        assert_eq!(std::fs::read_to_string(&live).unwrap(), "working runtime");
+        assert!(!marker.exists());
+        super::recover_php_update(&root).unwrap();
+        assert_eq!(std::fs::read_to_string(&live).unwrap(), "working runtime");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn bundled_php_replacement_is_atomic_and_preserves_a_failed_or_newer_runtime() {
+        let root = std::env::temp_dir().join(format!("archivewiki-bundle-php-{}", super::random_token()));
+        std::fs::create_dir(&root).unwrap();
+        let bundled = root.join("bundled");
+        let installed = root.join("php");
+        std::fs::write(&bundled, "new binary").unwrap();
+        std::fs::write(&installed, "previous runtime").unwrap();
+
+        let error = super::replace_bundled_php(&bundled, &installed, |candidate| {
+            assert_eq!(std::fs::read_to_string(candidate).unwrap(), "new binary");
+            anyhow::bail!("validation failed")
+        }).unwrap_err();
+        assert!(error.to_string().contains("validation failed"));
+        assert_eq!(std::fs::read_to_string(&installed).unwrap(), "previous runtime");
+        super::replace_bundled_php(&bundled, &installed, |_| Ok(false)).unwrap();
+        assert_eq!(std::fs::read_to_string(&installed).unwrap(), "previous runtime");
+        super::replace_bundled_php(&bundled, &installed, |_| Ok(true)).unwrap();
+        assert_eq!(std::fs::read_to_string(&installed).unwrap(), "new binary");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_new_bundle_must_be_staged_and_unfinished_wiki_setup_is_retained() {
+        let root = std::env::temp_dir().join(format!("archivewiki-bundle-wiki-{}", super::random_token()));
+        let wiki = root.join("wiki");
+        let candidate = root.join("wiki-update-next");
+        let bundle = root.join("bundle");
+        for folder in [&wiki, &bundle] {
+            std::fs::create_dir_all(folder.join("data/pages")).unwrap();
+            std::fs::write(folder.join("install.php"), "setup").unwrap();
+        }
+        std::fs::write(wiki.join("doku.php"), "old engine").unwrap();
+        std::fs::write(wiki.join("VERSION"), "2026-07-14c").unwrap();
+        std::fs::write(wiki.join("data/pages/custom.txt"), "user content").unwrap();
+        std::fs::write(bundle.join("doku.php"), "new engine").unwrap();
+        std::fs::write(bundle.join("VERSION"), "2026-07-14d").unwrap();
+
+        assert!(super::bundled_wiki_update_required(&bundle, &wiki));
+        assert!(super::sync_wiki(&bundle, &wiki).is_err());
+        assert_eq!(std::fs::read_to_string(wiki.join("doku.php")).unwrap(), "old engine");
+        super::stage_wiki_update(&wiki, &candidate, &bundle).unwrap();
+        assert!(candidate.join("install.php").is_file());
+        assert_eq!(std::fs::read_to_string(candidate.join("data/pages/custom.txt")).unwrap(), "user content");
+        assert!(!super::bundled_wiki_update_required(&bundle, &candidate));
+        super::activate_wiki_update(&wiki, &candidate, || Ok(())).unwrap();
+        assert_eq!(std::fs::read_to_string(wiki.join("VERSION")).unwrap(), "2026-07-14d");
+        assert!(wiki.join("install.php").is_file());
+        assert!(!wiki.join(super::PENDING_WIKI_UPDATE).exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn stale_runtime_identification_refuses_invalid_and_unrelated_processes() {
+        let unrelated = std::path::Path::new("/definitely/not/the/managed/php");
+        assert!(!super::stale_runtime_process(0, unrelated));
+        assert!(!super::stale_runtime_process(-1, unrelated));
+        assert!(!super::stale_runtime_process(std::process::id() as i32, unrelated));
+    }
+
+    #[test]
+    fn release_engine_version_rejects_unexpected_suffix_or_path() {
+        assert!(super::valid_version("2026-07-14d"));
+        assert!(super::valid_version("2026-07-14"));
+        assert!(!super::valid_version("2026-07-14/other"));
+        assert!(!super::valid_version("2026-07-14dd"));
+        assert!(!super::valid_version("2026-07-14!"));
+        assert_eq!(super::pre_update_backup_prefix("2026-07-14d \"Mort\""), "pre-update-2026-07-14d");
+        assert_eq!(super::pre_update_backup_prefix("2026-07-14/../other"), "pre-update-unknown");
     }
 
     #[test]

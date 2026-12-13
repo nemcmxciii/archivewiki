@@ -44,15 +44,28 @@ case "${1:-version}" in
 from pathlib import Path
 import fcntl
 import os
+import stat
 
-path = Path("build/local-build-sequence")
-path.parent.mkdir(exist_ok=True)
-if path.is_symlink():
-    raise SystemExit("ERROR: Local build sequence cannot be a symbolic link")
-with path.open("a+", encoding="ascii") as state:
+try:
+    Path("build").mkdir(exist_ok=True)
+    directory = os.open("build", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        descriptor = os.open("local-build-sequence", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
+                             0o600, dir_fd=directory)
+    finally:
+        os.close(directory)
+except OSError as error:
+    raise SystemExit(f"ERROR: Could not open a safe local build sequence: {error}") from None
+with os.fdopen(descriptor, "r+", encoding="ascii") as state:
+    metadata = os.fstat(state.fileno())
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+        raise SystemExit("ERROR: Local build sequence must be a regular file with no additional hard links")
     fcntl.flock(state.fileno(), fcntl.LOCK_EX)
     state.seek(0)
-    previous = state.read().strip()
+    previous = state.read(65)
+    if len(previous) > 64:
+        raise SystemExit("ERROR: Invalid local build sequence")
+    previous = previous.strip()
     if previous and (not previous.isdecimal() or int(previous) < 1):
         raise SystemExit("ERROR: Invalid local build sequence")
     sequence = int(previous or "0") + 1

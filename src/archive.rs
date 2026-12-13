@@ -1,9 +1,12 @@
 use anyhow::{bail, Context, Result};
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeSet, HashMap},
     fs::{self, File, FileTimes},
     io::{self, BufReader, Read, Write},
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    os::unix::{
+        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+        io::AsRawFd,
+    },
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
@@ -55,12 +58,49 @@ impl Drop for StagedArchiveInput {
     }
 }
 
+// Leave a little capacity available for the running Mac and filesystem metadata.
+// There is no fixed archive-size ceiling: the limit follows the destination volume.
+const STAGING_RESERVE: u64 = 64 * 1024 * 1024;
+
+pub(crate) fn ensure_staging_space(folder: &Path, bytes: u64, entries: u64) -> Result<()> {
+    let required = u128::from(bytes) + u128::from(entries) * 4096 + u128::from(STAGING_RESERVE);
+    let dir = File::open(folder)
+        .with_context(|| format!("checking available storage in {}", folder.display()))?;
+    if !dir.metadata()?.is_dir() {
+        bail!("Backup staging destination is not a directory.");
+    }
+    let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: dir owns a live descriptor and stats points to a writable C struct.
+    if unsafe { libc::fstatvfs(dir.as_raw_fd(), stats.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error()).context("checking backup staging storage");
+    }
+    // SAFETY: fstatvfs succeeded and initialized stats.
+    let stats = unsafe { stats.assume_init() };
+    let block = if stats.f_frsize != 0 {
+        stats.f_frsize
+    } else {
+        stats.f_bsize
+    };
+    let available = u128::from(stats.f_bavail) * u128::from(block);
+    if required > available {
+        bail!("Not enough available storage to safely stage this archive (about {} MiB needed, {} MiB available, including temporary verification space). Free up space or use a suitable destination.", required.div_ceil(1024 * 1024), available / (1024 * 1024));
+    }
+    Ok(())
+}
+
 fn copy_regular_stable(mut source: File, target: &Path, max_size: Option<u64>) -> Result<()> {
     let before = source.metadata()?;
     if max_size.is_some_and(|max| before.len() > max) {
         bail!("The .sha256 file beside the ZIP is too large.");
     }
     let expected = before.len();
+    ensure_staging_space(
+        target
+            .parent()
+            .context("Backup input has no parent folder")?,
+        expected,
+        1,
+    )?;
     let mut output = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -133,10 +173,10 @@ pub fn stage_archive_input(zip: &Path, parent: &Path) -> Result<StagedArchiveInp
 /// Inspect the ZIP structure before touching the filesystem. Reject duplicate, aliased
 /// or overlapping paths, and refuse links and other special files.
 pub fn inspect_archive(zip: &Path) -> Result<Vec<ArchiveEntry>> {
-    read_entries(&mut open_archive(zip)?)
+    Ok(read_entries(&mut open_archive(zip)?)?.0)
 }
 
-fn read_entries(archive: &mut Reader) -> Result<Vec<ArchiveEntry>> {
+fn read_entries(archive: &mut Reader) -> Result<(Vec<ArchiveEntry>, usize)> {
     if archive.has_duplicate_names() {
         bail!("The ZIP contains duplicate entry names.");
     }
@@ -171,15 +211,13 @@ fn read_entries(archive: &mut Reader) -> Result<Vec<ArchiveEntry>> {
             modified: entry_modified(&file),
         });
     }
-    validate_archive_entries(&entries)?;
-    Ok(entries)
+    let nodes = validate_archive_entries(&entries)?;
+    Ok((entries, nodes))
 }
 
-fn validate_archive_entries(entries: &[ArchiveEntry]) -> Result<()> {
-    let mut seen = HashSet::new();
-    let mut canonical: HashMap<String, String> = HashMap::new();
-    let mut files = HashSet::new();
-    let mut directories = HashSet::new();
+fn validate_archive_entries(entries: &[ArchiveEntry]) -> Result<usize> {
+    let mut seen = HashMap::new();
+    let mut aliases = crate::snapshot::PathAliases::default();
     let mut has_data = false;
     let mut has_conf = false;
     for entry in entries {
@@ -193,7 +231,7 @@ fn validate_archive_entries(entries: &[ArchiveEntry]) -> Result<()> {
         let path = name.strip_suffix('/').unwrap_or(name);
         // Bound pathological prefix expansion before allocating canonical keys;
         // the application's supported macOS filesystem has PATH_MAX=1024.
-        if path.len() >= 1024 || !crate::snapshot::check_path_bounds(path) {
+        if !crate::snapshot::check_path_bounds(path) {
             bail!("The ZIP contains an entry path too long to restore safely.");
         }
         let parts: Vec<&str> = path.split('/').collect();
@@ -212,39 +250,28 @@ fn validate_archive_entries(entries: &[ArchiveEntry]) -> Result<()> {
         {
             bail!("It doesn't look like an ArchiveWiki backup (unexpected entry: {name}).");
         }
-        if !seen.insert(path) {
+        if seen.insert(path, entry.is_dir).is_some() {
             bail!("The ZIP contains a duplicate entry: {name}");
         }
-        let mut prefix = String::new();
-        for (index, part) in parts.iter().enumerate() {
-            if !prefix.is_empty() {
-                prefix.push('/');
-            }
-            prefix.push_str(part);
-            let key = crate::snapshot::path_alias_key(&prefix);
-            if let Some(old) = canonical.get(&key) {
-                if old != &prefix {
-                    bail!("The ZIP contains filesystem-aliased paths: {old} and {prefix}");
-                }
-            } else {
-                canonical.insert(key, prefix.clone());
-            }
-            if index + 1 < parts.len() || entry.is_dir {
-                directories.insert(prefix.clone());
-            } else {
-                files.insert(prefix.clone());
-            }
-        }
+        aliases
+            .record(path)
+            .context("The ZIP contains filesystem-aliased paths")?;
         has_data |= root == "data";
         has_conf |= root == "conf";
     }
-    if let Some(conflict) = files.intersection(&directories).next() {
-        bail!("The ZIP uses a file as a directory: {conflict}");
+    for path in seen.keys() {
+        let mut prefix = *path;
+        while let Some((parent, _)) = prefix.rsplit_once('/') {
+            if seen.get(parent) == Some(&false) {
+                bail!("The ZIP uses a file as a directory: {parent}");
+            }
+            prefix = parent;
+        }
     }
     if !has_data || !has_conf {
         bail!("The ZIP must contain both wiki data and configuration.");
     }
-    Ok(())
+    Ok(aliases.node_count())
 }
 
 /// ZIP's UTC extended timestamp preserves the exact integer seconds DokuWiki uses
@@ -270,8 +297,18 @@ fn entry_modified<R: io::Read>(file: &ZipFile<'_, R>) -> Option<SystemTime> {
             }
             ExtraField::ExtendedTimestamp(t) => {
                 if let Some(seconds) = t.mod_time() {
-                    unix =
-                        SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(u64::from(seconds)));
+                    // Info-ZIP defines UT as signed 32-bit Unix seconds. Some
+                    // writers also encode post-2038 times as unsigned values;
+                    // a corresponding DOS date >=2038 disambiguates that case.
+                    unix = if seconds > i32::MAX as u32
+                        && file.last_modified().is_none_or(|dos| dos.year() < 2038)
+                    {
+                        SystemTime::UNIX_EPOCH.checked_sub(Duration::from_secs(
+                            (seconds as i32 as i64).unsigned_abs(),
+                        ))
+                    } else {
+                        SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(u64::from(seconds)))
+                    };
                 }
             }
             _ => {}
@@ -322,7 +359,7 @@ fn check_contents(
 
 pub fn validate_backup_zip(zip: &Path) -> Result<()> {
     let mut reader = open_archive(zip)?;
-    let entries = read_entries(&mut reader)?;
+    let (entries, _) = read_entries(&mut reader)?;
     for (index, entry) in entries.iter().enumerate() {
         check_contents(&mut reader, index, entry, &mut io::sink())?;
     }
@@ -345,11 +382,18 @@ fn fresh_private_dir(path: &Path) -> Result<()> {
 /// subprocess. Every file is created exclusively and receives its archived mtime.
 pub fn extract_archive(zip: &Path, stage: &Path, entries: &[ArchiveEntry]) -> Result<()> {
     let mut reader = open_archive(zip)?;
-    if read_entries(&mut reader)? != entries {
+    let (actual, nodes) = read_entries(&mut reader)?;
+    if actual != entries {
         bail!("The ZIP entries changed since initial inspection. Please choose the backup again.");
     }
+    let expanded = entries
+        .iter()
+        .try_fold(0u64, |sum, entry| sum.checked_add(entry.size))
+        .context("The ZIP declares an impossibly large expanded size.")?;
     fresh_private_dir(stage)?;
     let result = (|| -> Result<()> {
+        // Include implicit parent directories even when the ZIP omitted their entries.
+        ensure_staging_space(stage, expanded, nodes as u64)?;
         // Create every exact directory name once without create_dir_all. If the filesystem
         // aliases two spellings (including Unicode normalization), the second mkdir fails.
         let mut directories = BTreeSet::new();
@@ -431,6 +475,54 @@ fn sync_dir(path: &Path) -> Result<()> {
         .with_context(|| format!("synchronizing {}", path.display()))
 }
 
+/// Reject lexical, filesystem-alias and ancestor relationships before any
+/// restore cleanup or rename. The default wiki legitimately lives outside its
+/// profile's staging directory, so roots need not all share one parent.
+fn require_disjoint_restore_roots(wiki: &Path, stage: &Path, previous: &Path) -> Result<()> {
+    let location = |path: &Path| -> Result<(PathBuf, Option<(u64, u64)>)> {
+        if present_dir(path)? {
+            let meta = fs::symlink_metadata(path)?;
+            Ok((fs::canonicalize(path)?, Some((meta.dev(), meta.ino()))))
+        } else {
+            let parent = path.parent().context("Restore folder has no parent")?;
+            let parent = if parent.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                parent
+            };
+            Ok((
+                fs::canonicalize(parent)?
+                    .join(path.file_name().context("Restore folder has no name")?),
+                None,
+            ))
+        }
+    };
+    let roots = [location(wiki)?, location(stage)?, location(previous)?];
+    let aliased_contains = |path: &str, ancestor: &str| {
+        path == ancestor
+            || path
+                .strip_prefix(ancestor)
+                .is_some_and(|suffix| ancestor.ends_with('/') || suffix.starts_with('/'))
+    };
+    for i in 0..roots.len() {
+        for j in i + 1..roots.len() {
+            let (a, a_inode) = &roots[i];
+            let (b, b_inode) = &roots[j];
+            let a_key = crate::snapshot::path_alias_key(&a.to_string_lossy());
+            let b_key = crate::snapshot::path_alias_key(&b.to_string_lossy());
+            if (a_inode.is_some() && a_inode == b_inode)
+                || a.starts_with(b)
+                || b.starts_with(a)
+                || aliased_contains(&a_key, &b_key)
+                || aliased_contains(&b_key, &a_key)
+            {
+                bail!("Restore folders overlap or refer to the same filesystem directory. No wiki files were replaced.");
+            }
+        }
+    }
+    Ok(())
+}
+
 fn stage_name(previous: &Path, stage: &Path) -> Result<String> {
     if stage.parent() != previous.parent() || stage == previous {
         bail!("Restore staging and previous folders must be distinct siblings.");
@@ -489,7 +581,13 @@ fn read_restore_marker(previous: &Path) -> Result<Option<([bool; 2], PathBuf)>> 
             "The interrupted restore marker is invalid. The saved wiki has been preserved."
         )
     };
-    let text = fs::read_to_string(marker)?;
+    let mut text = String::new();
+    open_regular(&marker)?
+        .take(1025)
+        .read_to_string(&mut text)?;
+    if text.len() > 1024 {
+        return Err(invalid());
+    }
     let lines: Vec<_> = text.lines().collect();
     if lines.len() != 4 || lines[0] != "archivewiki-restore-v1" {
         return Err(invalid());
@@ -535,9 +633,7 @@ pub fn recover_interrupted_restore(wiki: &Path, previous: &Path) -> Result<bool>
             previous.display()
         );
     }
-    if stage == wiki {
-        bail!("The interrupted restore marker names the live wiki as staging. The saved wiki has been preserved.");
-    }
+    require_disjoint_restore_roots(wiki, &stage, previous)?;
     let stage_exists = present_dir(&stage)?;
     // Check that each original root still has a recoverable copy before changing either one.
     let mut saved = [false; 2];
@@ -596,6 +692,7 @@ pub fn install_staged_restore(wiki: &Path, stage: &Path, previous: &Path) -> Res
         bail!("Restore requires distinct wiki, staging and previous folders.");
     }
     stage_name(previous, stage)?;
+    require_disjoint_restore_roots(wiki, stage, previous)?;
     recover_interrupted_restore(wiki, previous)?;
     let mut original = [false; 2];
     for (i, top) in ROOTS.iter().enumerate() {
@@ -784,6 +881,58 @@ mod tests {
     }
 
     #[test]
+    fn legacy_info_zip_signed_timestamp_and_future_date_are_disambiguated() {
+        let tmp = Temp::new("legacy-zip-timestamps");
+        let src = tmp.0.join("source");
+        let archive = tmp.0.join("legacy.zip");
+        let stage = tmp.0.join("stage");
+        fs::create_dir_all(src.join("data/pages")).unwrap();
+        fs::create_dir_all(src.join("conf")).unwrap();
+        let stamps = [
+            (
+                "data/pages/old.txt",
+                SystemTime::UNIX_EPOCH - Duration::from_secs(157_744_739),
+            ),
+            (
+                "data/pages/future.txt",
+                SystemTime::UNIX_EPOCH + Duration::from_secs(2_209_010_461),
+            ),
+        ];
+        for (relative, time) in stamps {
+            let path = src.join(relative);
+            fs::write(&path, b"legacy archival data").unwrap();
+            File::open(path)
+                .unwrap()
+                .set_times(FileTimes::new().set_modified(time))
+                .unwrap();
+        }
+        fs::write(src.join("conf/local.php"), b"test config").unwrap();
+        info_zip(&src, &archive, true);
+        let metadata = inspect_archive(&archive).unwrap();
+        extract_archive(&archive, &stage, &metadata).unwrap();
+        for (relative, time) in stamps {
+            assert_eq!(
+                fs::metadata(stage.join(relative))
+                    .unwrap()
+                    .modified()
+                    .unwrap(),
+                time,
+                "{relative}"
+            );
+        }
+    }
+
+    #[test]
+    fn impossible_staging_space_is_rejected_without_writing_payload() {
+        let tmp = Temp::new("stage-space");
+        assert!(ensure_staging_space(&tmp.0, u64::MAX, u64::MAX)
+            .unwrap_err()
+            .to_string()
+            .contains("Not enough available storage"));
+        assert_eq!(fs::read_dir(&tmp.0).unwrap().count(), 0);
+    }
+
+    #[test]
     fn rejects_duplicate_central_names_and_conflicting_local_names() {
         let tmp = Temp::new("duplicate-names");
         let src = tmp.0.join("source");
@@ -886,6 +1035,38 @@ mod tests {
         fs::create_dir_all(path.join("conf")).unwrap();
         fs::write(path.join("data/note.txt"), data).unwrap();
         fs::write(path.join("conf/local.php"), conf).unwrap();
+    }
+
+    #[test]
+    fn rejects_aliased_or_ancestor_restore_locations_before_cleanup() {
+        let tmp = Temp::new("restore-overlap");
+        let parent = tmp.0.join("parent");
+        let wiki = parent.join("wiki");
+        let stage = tmp.0.join("stage");
+        make_tree(&wiki, b"keep original", b"keep config");
+        make_tree(&stage, b"replacement", b"replacement config");
+        // Staging and previous are siblings, but previous contains the wiki.
+        assert!(install_staged_restore(&wiki, &stage, &parent)
+            .unwrap_err()
+            .to_string()
+            .contains("overlap"));
+        assert_eq!(
+            fs::read(wiki.join("data/note.txt")).unwrap(),
+            b"keep original"
+        );
+        // A differently cased path may identify the live wiki on APFS; even a
+        // case-sensitive volume should reject this ambiguous arrangement.
+        let sibling_stage = parent.join("stage");
+        make_tree(&sibling_stage, b"replacement", b"replacement config");
+        let alias = parent.join("WIKI");
+        assert!(install_staged_restore(&wiki, &sibling_stage, &alias)
+            .unwrap_err()
+            .to_string()
+            .contains("overlap"));
+        assert_eq!(
+            fs::read(wiki.join("conf/local.php")).unwrap(),
+            b"keep config"
+        );
     }
 
     #[test]

@@ -6,11 +6,11 @@ use anyhow::{Context, Result};
 use icu_normalizer::ComposingNormalizer;
 use sha2::{Digest, Sha256};
 #[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs,
-    io::{self, Read, Write},
+    io::{self, BufRead, BufReader, BufWriter, Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -37,8 +37,28 @@ fn open_regular(p: &Path) -> io::Result<fs::File> {
 
 pub fn sha256_file(p: &Path) -> Result<String> {
     let mut f = open_regular(p).with_context(|| format!("opening {}", p.display()))?;
+    let initial = f.metadata()?;
     let mut h = Sha256::new();
-    io::copy(&mut f, &mut h).with_context(|| format!("hashing {}", p.display()))?;
+    let read = io::copy(&mut (&mut f).take(initial.len().saturating_add(1)), &mut h)
+        .with_context(|| format!("hashing {}", p.display()))?;
+    let stable = |m: &fs::Metadata| {
+        (
+            m.dev(),
+            m.ino(),
+            m.mode(),
+            m.len(),
+            m.mtime(),
+            m.mtime_nsec(),
+            m.ctime(),
+            m.ctime_nsec(),
+        )
+    };
+    if read != initial.len()
+        || stable(&initial) != stable(&f.metadata()?)
+        || stable(&initial) != stable(&fs::symlink_metadata(p)?)
+    {
+        anyhow::bail!("File changed while it was being verified: {}", p.display());
+    }
     Ok(format!("{:x}", h.finalize()))
 }
 
@@ -127,11 +147,9 @@ pub(crate) fn path_alias_key(path: &str) -> String {
         .into_owned()
 }
 
-/// Bound alias-prefix expansion and tree traversal for malformed archives.
-/// These generous limits exceed normal macOS wiki paths but avoid unbounded
-/// quadratic work from hostile paths in a manifest or ZIP central directory.
+/// Match the supported macOS path limit and bound recursive traversal.
 pub(crate) fn check_path_bounds(path: &str) -> bool {
-    path.len() <= 4096 && path.split('/').count() <= 128
+    path.len() < 1024 && path.split('/').count() <= 128
 }
 
 fn validate_payload_path(path: &str) -> io::Result<()> {
@@ -156,27 +174,42 @@ fn validate_payload_path(path: &str) -> io::Result<()> {
     Ok(())
 }
 
-// Each prefix counts too: data/People/jane and data/people/tom must not be
-// allowed merely because their full filenames differ.
-fn record_aliases(path: &str, aliases: &mut BTreeMap<String, String>) -> io::Result<()> {
-    let mut prefix = String::new();
-    for component in path.split('/') {
-        if !prefix.is_empty() {
-            prefix.push('/');
-        }
-        prefix.push_str(component);
-        let key = path_alias_key(&prefix);
-        if let Some(previous) = aliases.get(&key) {
-            if previous != &prefix {
-                return Err(invalid_data(format!(
-                    "ambiguous path spellings: {previous:?} and {prefix:?}"
-                )));
+/// Track filesystem spellings by parent node and component, not duplicated
+/// full path prefixes. This detects aliases in any ancestor while keeping
+/// memory proportional to the distinct path components, not depth squared.
+#[derive(Default)]
+pub(crate) struct PathAliases {
+    children: HashMap<(usize, String), (usize, String)>,
+}
+
+impl PathAliases {
+    pub(crate) fn record(&mut self, path: &str) -> io::Result<()> {
+        let mut parent = 0;
+        for component in path.split('/') {
+            let key = (parent, path_alias_key(component));
+            let next_node = self.children.len() + 1;
+            match self.children.entry(key) {
+                std::collections::hash_map::Entry::Occupied(entry) => {
+                    let (node, previous) = entry.get();
+                    if previous != component {
+                        return Err(invalid_data(format!(
+                            "ambiguous path spellings at {path:?}: {previous:?} and {component:?}"
+                        )));
+                    }
+                    parent = *node;
+                }
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    entry.insert((next_node, component.to_owned()));
+                    parent = next_node;
+                }
             }
-        } else {
-            aliases.insert(key, prefix.clone());
         }
+        Ok(())
     }
-    Ok(())
+
+    pub(crate) fn node_count(&self) -> usize {
+        self.children.len()
+    }
 }
 
 #[derive(Default)]
@@ -197,13 +230,13 @@ fn walk(
     root: &Path,
     rel: &str,
     files: &mut BTreeMap<String, PathBuf>,
-    aliases: &mut BTreeMap<String, String>,
+    aliases: &mut PathAliases,
 ) -> io::Result<()> {
     for entry in fs::read_dir(root.join(rel))? {
         let entry = entry?;
         let path = format!("{rel}/{}", entry_name(&entry)?);
         validate_payload_path(&path)?;
-        record_aliases(&path, aliases)?;
+        aliases.record(&path)?;
         let ty = entry.file_type()?; // does not follow symlinks
         if ty.is_dir() {
             walk(root, &path, files, aliases)?;
@@ -225,7 +258,7 @@ fn collect_tree(root: &Path) -> io::Result<Tree> {
         ));
     }
     let mut tree = Tree::default();
-    let mut aliases = BTreeMap::new();
+    let mut aliases = PathAliases::default();
     let mut present = [false; TOP_DIRS.len()];
     for entry in fs::read_dir(root)? {
         let entry = entry?;
@@ -238,7 +271,7 @@ fn collect_tree(root: &Path) -> io::Result<Tree> {
                 )));
             }
             present[index] = true;
-            record_aliases(&name, &mut aliases)?;
+            aliases.record(&name)?;
             walk(root, &name, &mut tree.payload, &mut aliases)?;
         } else if name == MANIFEST || name == METADATA {
             if !ty.is_file() {
@@ -289,16 +322,16 @@ pub fn write_manifest(root: &Path) -> Result<usize> {
     if let Some(metadata) = tree.metadata {
         files.insert(METADATA.to_string(), metadata);
     }
-    let mut text = String::new();
-    for (relative, actual) in files {
-        let hash = sha256_file(&actual)?;
-        text.push_str(&format!("{hash}  {relative}\n"));
-    }
-    fs::OpenOptions::new()
+    let manifest = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(root.join(MANIFEST))?
-        .write_all(text.as_bytes())?;
+        .open(root.join(MANIFEST))?;
+    let mut writer = BufWriter::new(manifest);
+    for (relative, actual) in files {
+        let hash = sha256_file(&actual)?;
+        writeln!(writer, "{hash}  {relative}")?;
+    }
+    writer.flush()?;
     Ok(count)
 }
 
@@ -318,10 +351,43 @@ impl Verification {
     }
 }
 
-fn manifest_entries(text: &str) -> Result<BTreeMap<String, String>> {
+// A legitimate manifest has one record per payload file, plus at most one
+// metadata record. Leave room to report meaningful missing-file damages, but
+// don't store an unbounded dictionary of nonexistent paths from an untrusted ZIP.
+const MAX_UNMATCHED_MANIFEST_RECORDS: usize = 4096;
+const MAX_MANIFEST_RECORD_BYTES: usize = 64 + 2 + 1024 + 2;
+
+fn parse_manifest(
+    reader: &mut impl BufRead,
+    record_limit: usize,
+) -> Result<BTreeMap<String, String>> {
     let mut expected = BTreeMap::new();
-    let mut aliases = BTreeMap::new();
-    for line in text.lines() {
+    let mut aliases = PathAliases::default();
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let amount = (&mut *reader)
+            .take((MAX_MANIFEST_RECORD_BYTES + 1) as u64)
+            .read_line(&mut line)
+            .context("reading MANIFEST.sha256")?;
+        if amount == 0 {
+            break;
+        }
+        if amount > MAX_MANIFEST_RECORD_BYTES {
+            anyhow::bail!("MANIFEST.sha256 contains an oversized checksum record.");
+        }
+        if expected.len() >= record_limit {
+            anyhow::bail!(
+                "MANIFEST.sha256 lists too many paths not accounted for in this archive."
+            );
+        }
+        // Accept LF, CRLF and a final unterminated legacy checksum record.
+        if line.ends_with('\n') {
+            line.pop();
+            if line.ends_with('\r') {
+                line.pop();
+            }
+        }
         let (hash, path) = line
             .split_once("  ")
             .context("invalid entry in MANIFEST.sha256")?;
@@ -329,7 +395,9 @@ fn manifest_entries(text: &str) -> Result<BTreeMap<String, String>> {
         if path != METADATA {
             validate_payload_path(path).context("invalid path in MANIFEST.sha256")?;
         }
-        record_aliases(path, &mut aliases).context("ambiguous paths in MANIFEST.sha256")?;
+        aliases
+            .record(path)
+            .context("ambiguous paths in MANIFEST.sha256")?;
         if expected.insert(path.to_string(), hash).is_some() {
             anyhow::bail!("duplicate path in MANIFEST.sha256: {path:?}");
         }
@@ -346,16 +414,22 @@ fn manifest_entries(text: &str) -> Result<BTreeMap<String, String>> {
     Ok(expected)
 }
 
+#[cfg(test)]
+fn manifest_entries(text: &str) -> Result<BTreeMap<String, String>> {
+    parse_manifest(&mut io::Cursor::new(text), usize::MAX)
+}
+
 fn verify_manifest(tree: &Tree) -> Result<Verification> {
     let manifest = tree
         .manifest
         .as_ref()
         .context("this folder has no MANIFEST.sha256")?;
-    let mut text = String::new();
-    open_regular(manifest)?
-        .read_to_string(&mut text)
-        .context("reading MANIFEST.sha256")?;
-    let expected = manifest_entries(&text)?;
+    let limit = tree
+        .payload
+        .len()
+        .saturating_add(1)
+        .saturating_add(MAX_UNMATCHED_MANIFEST_RECORDS);
+    let expected = parse_manifest(&mut BufReader::new(open_regular(manifest)?), limit)?;
     let mut v = Verification::default();
     // Match literal names against the scanned regular-file tree first. Never open
     // a path supplied by the untrusted manifest, even if the filesystem accepts it.
@@ -766,6 +840,36 @@ mod tests {
         fs::create_dir_all(d.join("conf")).unwrap();
         fs::write(d.join("unrecognized.txt"), "x").unwrap();
         assert!(verify_staged_archive(&d, None).is_err());
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn oversized_manifest_records_and_unaccounted_paths_are_bounded() {
+        let d = temp("manifest-bounds");
+        sample(&d);
+        let manifest = d.join(MANIFEST);
+        let hash = "0".repeat(64);
+        fs::write(
+            &manifest,
+            format!(
+                "{hash}  data/pages/{}\n",
+                "a".repeat(MAX_MANIFEST_RECORD_BYTES * 3)
+            ),
+        )
+        .unwrap();
+        assert!(verify_tree(&d)
+            .unwrap_err()
+            .to_string()
+            .contains("oversized"));
+        let mut contents = String::new();
+        for i in 0..(MAX_UNMATCHED_MANIFEST_RECORDS + 10) {
+            contents.push_str(&format!("{hash}  data/pages/missing-{i}.txt\n"));
+        }
+        fs::write(&manifest, contents).unwrap();
+        assert!(verify_tree(&d)
+            .unwrap_err()
+            .to_string()
+            .contains("too many paths"));
         fs::remove_dir_all(d).unwrap();
     }
 }

@@ -1,5 +1,7 @@
+use anyhow::{bail, Context, Result};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -49,13 +51,76 @@ mod tests {
         ));
         let mut first = source.clone();
         let mut second = source;
-        activity.download_started(url.into(), &mut first);
-        activity.download_started(url.into(), &mut second);
+        activity.download_started(url.into(), &mut first).unwrap();
+        activity.download_started(url.into(), &mut second).unwrap();
         assert_ne!(first, second);
         assert!(activity.download_finished(url, None, false).is_none());
         let result = activity.download_finished(url, None, true).unwrap();
         assert!(result.contains("Saved 1 of 2 downloads"));
         assert!(activity.path("1").is_none());
+    }
+
+    #[test]
+    fn download_allocator_avoids_dangling_symlinks_and_case_aliased_reservations() {
+        let mut activity = FileActivities::default();
+        let root = std::env::temp_dir().join(format!(
+            "archivewiki-download-collisions-{}",
+            crate::random_token()
+        ));
+        fs::create_dir(&root).unwrap();
+        let original = root.join("Note.txt");
+        let untouched = root.join("missing-target");
+        std::os::unix::fs::symlink(&untouched, &original).unwrap();
+        let mut first = original.clone();
+        activity
+            .download_started("http://example.invalid/a".into(), &mut first)
+            .unwrap();
+        assert_eq!(first, root.join("Note (2).txt"));
+        let mut second = root.join("note (2).TXT");
+        activity
+            .download_started("http://example.invalid/b".into(), &mut second)
+            .unwrap();
+        assert_ne!(
+            crate::snapshot::path_alias_key(&first.to_string_lossy()),
+            crate::snapshot::path_alias_key(&second.to_string_lossy())
+        );
+        assert!(fs::symlink_metadata(original)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert!(!untouched.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejected_same_url_never_reveals_or_reuses_an_uncertain_path() {
+        let mut activity = FileActivities::default();
+        let url = "http://example.invalid/shared";
+        let original = std::env::temp_dir().join(format!(
+            "archivewiki-cancel-download-{}.zip",
+            crate::random_token()
+        ));
+        let mut accepted = original.clone();
+        activity
+            .download_started(url.into(), &mut accepted)
+            .unwrap();
+        activity.note_rejected_download(url);
+        let message = activity.download_finished(url, None, false).unwrap();
+        assert!(message.contains("cannot match completion"));
+        assert!(activity.path("1").is_none());
+        // If the accepted completion arrives after the rejected one, it is still
+        // ambiguous. It must not reveal or allow a new download to reuse the path.
+        assert!(activity
+            .download_finished(url, Some(accepted.clone()), true)
+            .is_none());
+        let mut next = original.clone();
+        activity.download_started(url.into(), &mut next).unwrap();
+        assert_ne!(accepted, next);
+        assert!(activity
+            .download_finished(url, Some(next), true)
+            .unwrap()
+            .contains("cannot match completion"));
+        assert!(activity.path("2").is_none());
     }
 }
 
@@ -71,6 +136,11 @@ pub struct FileActivities {
     entries: Vec<Entry>,
     next_id: usize,
     downloads: HashMap<String, DownloadBatch>,
+    // Wry's macOS completion callbacks expose the original URL but no download
+    // identity. Rejected starts may also get a completion; never claim which
+    // copy finished or reallocate its reserved filename in the same session.
+    uncertain_urls: HashSet<String>,
+    retained_reservations: HashSet<String>,
 }
 
 pub fn filename(path: &Path) -> String {
@@ -140,7 +210,7 @@ impl FileActivities {
             .map(|entry| {
                 serde_json::json!({
                     "id": entry.id, "message": entry.message, "active": entry.active,
-                    "failed": entry.failed, "can_reveal": entry.path.is_some()
+                    "failed": entry.failed, "can_reveal": !entry.active && entry.path.is_some()
                 })
             })
             .collect::<Vec<_>>();
@@ -150,24 +220,52 @@ impl FileActivities {
         format!("window.archivewikiRenderFileActivity?.({rows}, {announcement}, {restoring})")
     }
 
-    pub fn download_started(&mut self, url: String, path: &mut PathBuf) -> String {
-        let stem = path.file_stem().unwrap_or_default().to_os_string();
+    /// Allocate a new destination without selecting an existing directory, file,
+    /// or even a dangling symlink. Names already reserved by in-progress downloads
+    /// are compared conservatively using portable filesystem alias rules.
+    pub fn download_started(&mut self, url: String, path: &mut PathBuf) -> Result<String> {
+        let stem = path
+            .file_stem()
+            .context("Download has no filename")?
+            .to_os_string();
         let ext = path.extension().map(|extension| extension.to_os_string());
-        let mut suffix = 2;
-        while path.exists()
-            || self
-                .downloads
-                .values()
-                .any(|batch| batch.paths.contains(path))
-        {
-            let mut name = stem.clone();
-            name.push(format!(" ({suffix})"));
-            if let Some(ext) = &ext {
-                name.push(".");
-                name.push(ext);
+        let mut chosen = None;
+        for suffix in 1..=1000 {
+            let candidate = if suffix == 1 {
+                path.clone()
+            } else {
+                let mut name = stem.clone();
+                name.push(format!(" ({suffix})"));
+                if let Some(ext) = &ext {
+                    name.push(".");
+                    name.push(ext);
+                }
+                path.with_file_name(name)
+            };
+            match fs::symlink_metadata(&candidate) {
+                Ok(_) => continue,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error).context("checking the download destination"),
             }
-            path.set_file_name(name);
-            suffix += 1;
+            let key = crate::snapshot::path_alias_key(&candidate.to_string_lossy());
+            let reserved = self.retained_reservations.contains(&key)
+                || self.downloads.values().any(|batch| {
+                    batch.paths.iter().any(|other| {
+                        crate::snapshot::path_alias_key(&other.to_string_lossy()) == key
+                    })
+                });
+            if !reserved {
+                chosen = Some(candidate);
+                break;
+            }
+        }
+        let Some(chosen) = chosen else {
+            bail!("Couldn't find an unused download filename.")
+        };
+        *path = chosen;
+        if self.uncertain_urls.contains(&url) {
+            self.retained_reservations
+                .insert(crate::snapshot::path_alias_key(&path.to_string_lossy()));
         }
         let id = self
             .downloads
@@ -190,7 +288,19 @@ impl FileActivities {
                 filename(&batch.paths[0])
             )
         };
-        self.set(id, message, true, false, None)
+        Ok(self.set(id, message, true, false, None))
+    }
+
+    /// Mark a cancelled/rejected destination. A later URL-only callback cannot
+    /// distinguish it from another accepted download of the same resource.
+    pub fn note_rejected_download(&mut self, url: &str) {
+        self.uncertain_urls.insert(url.to_owned());
+        if let Some(batch) = self.downloads.get(url) {
+            for path in &batch.paths {
+                self.retained_reservations
+                    .insert(crate::snapshot::path_alias_key(&path.to_string_lossy()));
+            }
+        }
     }
 
     pub fn download_finished(
@@ -199,7 +309,13 @@ impl FileActivities {
         path: Option<PathBuf>,
         success: bool,
     ) -> Option<String> {
+        let uncertain = self.uncertain_urls.contains(url);
         let Some(batch) = self.downloads.get_mut(url) else {
+            // The rejection already received an explicit failure message; a
+            // URL-only late completion can't safely be matched to another entry.
+            if uncertain {
+                return None;
+            }
             let id = self.next_id();
             let message = if success {
                 "Download saved."
@@ -211,7 +327,9 @@ impl FileActivities {
                 message.into(),
                 false,
                 !success,
-                path.filter(|path| success && path.is_file()),
+                path.filter(|path| {
+                    success && fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
+                }),
             ));
         };
         batch.finished += 1;
@@ -225,12 +343,17 @@ impl FileActivities {
             .downloads
             .remove(url)
             .expect("the completed download batch exists");
+        if uncertain {
+            return Some(self.set(batch.id, "A download could not be started, so ArchiveWiki cannot match completion to a particular copy. Check Downloads for saved files.".into(), false, true, None));
+        }
         let name = filename(&batch.paths[0]);
         let count = batch.paths.len();
         let path = if batch.failed == 0 {
             if count == 1 {
                 path.or_else(|| batch.paths.into_iter().next())
-                    .filter(|path| path.is_file())
+                    .filter(|path| {
+                        fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
+                    })
             } else {
                 batch.paths[0]
                     .parent()

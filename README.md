@@ -42,7 +42,7 @@ To verify the download, put both files in the same folder, open Terminal in that
 the exact one you downloaded):
 
 ```bash
-shasum -a 256 -c ArchiveWiki-v0.4.0-macOS-arm64.dmg.sha256
+shasum -a 256 -c ArchiveWiki-v0.4.1-macOS-arm64.dmg.sha256
 ```
 
 Continue only when the checksum reports `OK`. Quit any running copy of ArchiveWiki, open the DMG, drag the app to
@@ -87,30 +87,39 @@ Maintainer release process:
 1. Update the package version and Cargo lockfile and add a changelog entry. Submit the changes in a pull request to `main`.
 2. Wait for **ArchiveWiki dependency review**, **ArchiveWiki validation**, and **ArchiveWiki build** to pass, with the branch
    up to date. Merge the pull request; never bypass the required checks or push directly to `main`.
-3. Fetch the updated `main` and create the matching version tag on its tested commit (for example, `v0.4.0`).
+3. Fetch the updated `main` and create the matching version tag on its tested commit (for example, `v0.4.1`).
    Push only that tag. The tag build runs validation again and verifies that the source is on `main` and the tag matches
    the package version.
-4. Confirm the release workflow succeeded and that GitHub Releases contains the versioned DMG and its SHA-256 checksum.
-   Verify the downloaded DMG, install it, and check the app's version and primary workflows.
+4. Build verification mounts the candidate read-only and compares its files with the trusted staged app, including
+   the pinned PHP and DokuWiki runtime requirements. Confirm the release workflow succeeded and that GitHub Releases
+   contains the versioned DMG and its SHA-256 checksum. Verify the downloaded DMG, install it, and check the app's version
+   and primary workflows.
 
-GitHub release assets and tags are immutable after publication. If a release needs correction, increment the version and
-publish a new release instead of replacing the existing installer or moving its tag. PHP dependency releases remain
-separate from application releases and do not replace the latest application download.
+Versioned ArchiveWiki application releases are immutable after publication. If a release needs correction, increment the version
+and publish a new release instead of replacing the existing installer or moving its tag. PHP dependency releases remain
+separate and do not replace the latest application download. Older PHP releases predate repository immutability;
+their recorded SHA-256 pins still protect builds against unexpected changes.
 
 ## Dependency integrity
 
 `dependencies.lock` pins the build-time DokuWiki and PHP versions and their GitHub
 Release SHA-256 digests. The current bundled versions are PHP 8.3.37 and DokuWiki 2026-07-14d.
+Both were confirmed current in their respective release lines on December 13, 2026. PHP 8.3 receives security fixes through
+December 31, 2027 ([PHP supported versions](https://www.php.net/supported-versions.php)); test a newer supported minor line
+before then.
 The vendored DokuWiki tar has its own checksum in
 `dependencies.sha256`. Every build verifies the source archives against the expected checksums and
 recreates `resources/php` and `resources/dokuwiki` from the verified contents. Cached source archives
 under `build/` can be used offline when their checksums match. Existing extracted resources are regenerated.
+Local build counters and output paths reject unsafe symbolic/hard-link situations; installer files are written to private
+build staging directories before publication to their final names.
 When updating DokuWiki, refresh the lockfile, vendored tar, and `dependencies.sha256`, then run validation.
 
 For PHP, run **Build PHP** on the repository's main branch with the exact desired patch version
 (for example `8.3.37`) and its official PHP source SHA-256. Enable publication when ready to issue the release.
 The workflow uses a pinned StaticPHP builder, verifies the expected PHP version and runtime requirements,
-and publishes it from a separate release job. Update the PHP version and the published asset's SHA-256 in
+and publishes it from a separate release job after matching the uploaded GitHub asset digest to the verified build.
+Update the PHP version and the published asset's SHA-256 in
 `dependencies.lock`, then rebuild and validate ArchiveWiki. GitHub Actions are pinned to source commits,
 dependency review checks pull requests, and Dependabot proposes periodic Cargo and GitHub Actions updates.
 
@@ -131,7 +140,9 @@ DokuWiki version.
   If a field needs correction, setup moves focus there and shows the explanation next to it.
 - **File → Manage Wikis** lets you create, import, switch, and rename wikis, or delete an inactive custom wiki. Deletion permanently removes that wiki's pages and settings, but keeps its existing backup archives in Documents. The built-in Default Wiki is protected, and you must switch away from a wiki before deleting it. Renaming also updates its backup folder. Only one wiki is open at a time; switching reopens the app, and each wiki has separate DokuWiki login sessions and recent pages.
 - The original wiki remains at `~/Library/Application Support/ArchiveWiki/wiki/`; additional profile data is stored under `~/Library/Application Support/ArchiveWiki/wikis/`. App-wide preferences and the PHP runtime are shared.
-- A bundled DokuWiki upgrade refreshes core files while retaining existing `data/` files. ArchiveWiki's branding and starter
+- When a profile first opens with a newer bundled DokuWiki, ArchiveWiki records a verified pre-update backup,
+  stages the existing wiki and new engine separately, then verifies the replacement before committing it. The existing
+  pages, media, and settings stay protected. An interrupted update rolls back before opening. ArchiveWiki's branding and starter
   migrations update recognized shipped content as described below.
 - PHP runs as `php -S 127.0.0.1:47631` (falls back to a free port) with 4 workers, behind `router.php`, which blocks
   `data/ conf/ bin/ inc/ vendor/`, dotfiles, and non-loopback Host headers. While ArchiveWiki is running, its
@@ -231,8 +242,9 @@ See the [backup and recovery guide](docs/BACKUP_AND_RECOVERY.md) for verificatio
 ## Private local address
 The wiki server only listens on 127.0.0.1, and each launch generates a random secret. The app window presents it once and
 receives a session cookie; other requests without that cookie get "Forbidden", except for the narrowly scoped password-reset
-flow described above. This is a guard against other software on your Mac reaching the wiki, not against someone who has full
-access to your account.
+flow described above. Raw requests cannot access protected wiki directories, including alternate-case spellings and filesystem
+aliases; wiki pages and media are served through DokuWiki's own permission checks. This is a guard against other software on
+your Mac reaching the wiki, not against someone who has full access to your account.
 
 ## Starter structure
 On first run ArchiveWiki adds, only where nothing exists yet: a start page and sidebar; Journal, Genealogy, Portfolio
@@ -290,7 +302,8 @@ window, even while the app lock is on.
 - The Journal page includes short prompts organized by category. Choose **Use this prompt** to open today's entry and add the prompt below any existing text. You can also save your own prompts under a category. Custom prompts are stored locally in this Mac's browser storage and kept separate for each wiki.
 - **Global shortcut ⌃⌥⌘N** does the same as New Note even while another app is in front (toggle in the File menu). If macOS or another
   app already uses that combination, it's silently skipped. While the app is locked, the shortcut does nothing.
-- While editing, **Draft saved** confirms ArchiveWiki has saved your current page text as an unpublished draft. ArchiveWiki checks the draft when you close the window or navigate from the editor with actions such as **New Note**, **Home**, or **Wiki Menu**. On Home, **Resume a draft** lists each draft with its title, a short excerpt when available, and when you last edited it. Choose **Continue draft** to return to writing or **Review options for draft** to review the changes. If the saved page changed after you started writing, continuing opens the comparison. Use **Go to draft actions** to skip past the comparison to its controls. **Save** publishes the page and clears its draft. **Cancel editing** asks before discarding unsaved writing.
+- While editing, **Draft saved** confirms ArchiveWiki has saved your current page text as an unpublished draft. ArchiveWiki checks the draft when you close the window or navigate from the editor with actions such as **New Note**, **Home**, or **Wiki Menu**. On Home, **Resume a draft** lists each draft with its title, a short excerpt when available, and when you last edited it. Choose **Continue draft** to return to writing or **Review options for draft** to review the changes. If the saved page changed after you started writing, continuing opens the comparison. Use **Go to draft actions** to skip past the comparison to its controls. **Save** publishes the page and clears its draft. **Cancel editing** asks before discarding unsaved writing. If a visual title or topic tag cannot be saved,
+  correct it or clear the field before leaving to avoid losing that input; valid body text can still be draft-saved.
 - **Simple writing view** brings common formatting controls together and hides the full editing toolbar. You can switch views at any time. Both views edit the same page text, including its DokuWiki formatting marks.
 - **Preview** moves keyboard focus to the rendered preview. Choose **Return to editing** to place focus back in the writing area.
 
@@ -327,6 +340,7 @@ Run `python3 scripts/generate-branding.py` to regenerate the stock icon and the 
   compatibility isn't put at risk. A running copy lives in `Application Support/ArchiveWiki/runtime/php`; the signed .app is never modified.
   The new build must run, report the expected version and include every extension the current build has. After swapping it in, ArchiveWiki
   restarts the server and confirms DokuWiki answers; if not, it switches back to the previous PHP (`php.prev`) automatically.
+  A pending-update record identifies the exact previous runtime so an interruption before the health check can be recovered on launch.
   Moving to a new PHP *line* (e.g. 8.3 → 8.4) is deliberately manual: build an exact patch in that line with the **Build PHP** workflow,
   update the pinned version and SHA-256 in `dependencies.lock`, then rebuild the app.
 - Only one update is applied at a time: if both are available, DokuWiki goes first and PHP is offered on the next check.
@@ -334,7 +348,8 @@ Run `python3 scripts/generate-branding.py` to regenerate the stock icon and the 
 - Updates live in Application Support, so they persist; a rebuilt app with an older bundled DokuWiki or PHP will not downgrade them.
 - Installed plugins/templates are kept, but after a big release check them in Admin → Extension Manager for compatibility.
 - DokuWiki and PHP update archives are checked against the SHA-256 digest published in their GitHub release metadata before extraction,
-  then checked for expected versions and runtime requirements. Downloads also use HTTPS.
+  then checked for expected versions and runtime requirements. Downloads and redirects require HTTPS.
+  The app's bundled PHP replacement is prepared and validated before replacing the runtime; a verified newer runtime is never downgraded.
 
 ## Development and validation
 
@@ -344,7 +359,9 @@ From the repository root on a supported Mac with the build tools, Node.js, and P
 bash scripts/fetch-deps.sh
 bash scripts/test-fetch-deps.sh
 bash scripts/test-version.sh
+bash scripts/test-release-gates.sh
 ./resources/php scripts/test-genealogy.php
+bash scripts/test-genealogy-webkit.sh
 ./resources/php scripts/test-awportfolio.php
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
@@ -353,7 +370,7 @@ bash scripts/test-preservation-lock.sh
 bash scripts/test-drafts.sh
 bash scripts/test-note-filing.sh
 node --test scripts/test-editor-drafts.cjs
-node --test scripts/test-quick-note.cjs scripts/test-search-ui.cjs
+node --test scripts/test-quick-note.cjs scripts/test-search-ui.cjs scripts/test-file-activity.cjs
 node --test scripts/test-bible-references.cjs
 node --test scripts/test-bible-study.cjs
 node --test scripts/test-bible-note-links.cjs
@@ -366,7 +383,8 @@ bash scripts/bundle.sh
 ```
 
 `scripts/test-genealogy.php` checks the Genealogy workflows, and `scripts/test-awportfolio.php` checks Portfolio record summaries.
-`scripts/test-router.sh` exercises session protection and the password-reset exception. `scripts/test-drafts.sh` checks that drafts
+`scripts/test-router.sh` exercises session protection, protected document path resolution and the password-reset exception.
+`scripts/test-release-gates.sh` checks the PHP draft-release publication and digest gates with an offline mock. `scripts/test-drafts.sh` checks that drafts
 survive a server relaunch and can be resumed, compared, saved, or discarded. `scripts/test-note-filing.sh` checks moves, links, and name collisions. `scripts/test-editor-drafts.cjs` checks the editor's draft
 behavior. `scripts/test-bible-references.cjs` covers passage lookup. The catalog and layout checks verify the bundled books,
 chapters, and reading metadata. The Quick Note and search tests cover formatting, keyboard navigation, and delayed search responses. The Bible study tests cover drafts, links, and chapter formatting. The file activity tests verify distinct actions and focus; the Genealogy WebKit test checks keyboard and focus with the bundled plugin. The build workflow runs these checks
@@ -384,6 +402,7 @@ and configuration were retained. It does not open the live wiki or execute archi
 `ARCHIVEWIKI_DRILL_REQUIRE_CHECKSUMS=1` to require both a matching companion checksum and a valid internal manifest.
 For a full interactive recovery drill, follow the [backup guide](docs/BACKUP_AND_RECOVERY.md) and import into a separately named wiki.
 
+The [changelog](CHANGELOG.md#041--2026-12-13) describes the corrective Phase 1–4 review and the safeguards it added.
 For keyboard, VoiceOver, Voice Control, cognitive accessibility, and enlarged-text checks, follow the [accessibility testing guide](docs/ACCESSIBILITY.md). Use a disposable wiki for any workflow that writes or removes data.
 
 To regenerate reading metadata offline, run `python3 scripts/generate-bible-layout.py /path/to/WEB.zip`. The generator verifies

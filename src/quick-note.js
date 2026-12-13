@@ -12,7 +12,28 @@
   const pageLink = id => pageIdPattern.test(id) || passageLinkPattern.test(id);
   function normalizeStudyTags(value) {
     const tags = value.trim().split(/\s+/).filter(Boolean);
-    return tags.every(tag => topicTagPattern.test(tag)) ? tags.join(" ") : null;
+    return tags.every(tag => topicTagPattern.test(tag) && /[\p{L}\p{N}]/u.test(tag)) ? tags.join(" ") : null;
+  }
+
+  function linkPages(pages, currentId) {
+    const unique = new Map();
+    const key = title => title.trim().replace(/\s+/g, " ").normalize("NFC").toLowerCase();
+    for (const page of pages) {
+      if (!page || typeof page.id !== "string" || page.id === currentId ||
+          !pageIdPattern.test(page.id) || typeof page.title !== "string" || !page.title.trim()) continue;
+      unique.set(page.id, { id: page.id, title: page.title.trim().replace(/\s+/g, " ") });
+    }
+    const counts = new Map();
+    for (const { title } of unique.values()) counts.set(key(title), (counts.get(key(title)) || 0) + 1);
+    return Array.from(unique.values(), page => ({
+      ...page, label: counts.get(key(page.title)) > 1 ? page.title + " — " + page.id.replaceAll(":", " / ") : page.title
+    }));
+  }
+
+  function validNoteTitle(value) {
+    // DokuWiki escapes headings and treats punctuation as literal text. Keep
+    // that flexibility, but never serialize a control character or a new line.
+    return typeof value === "string" && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(value);
   }
 
   function quoteText(text) {
@@ -84,6 +105,10 @@
   }
 
   function formatNote({ title, blocks, tagged, studyTags, studyTagAt }, defaultTitle) {
+    if (!validNoteTitle(title) || !validNoteTitle(defaultTitle)) throw new Error("A note title must fit on one line.");
+    if (studyTags !== undefined &&
+        (typeof studyTags !== "string" || normalizeStudyTags(studyTags) !== studyTags ||
+         !Number.isInteger(studyTagAt) || studyTagAt < 0)) throw new Error("Invalid study tags.");
     const text = [];
     let list = [];
     for (const { type, runs } of blocks) {
@@ -112,7 +137,7 @@
     if (!value) return { title: "", blocks: [], tagged: false };
     const lines = value.split("\n");
     const title = lines.shift().match(/^====== (.+) ======$/)?.[1];
-    if (!title) return null;
+    if (!title || !validNoteTitle(title) || !validNoteTitle(defaultTitle)) return null;
     const tagged = lines[lines.length - 1] === journalTag;
     if (tagged) lines.pop();
     const blocks = [];
@@ -257,7 +282,7 @@
     const legacyTitle = basename.replaceAll("_", " ");
     const isStudyNote = /^bible:notes:entry:[^:]+$/.test(id);
     const defaultTitle = timestamp ? "Quick note · " + timestamp[1] + " at " + timestamp[2] + ":" + timestamp[3]
-      : isStudyNote ? "Study Note" : legacyTitle;
+      : isStudyNote ? "Study Note" : validNoteTitle(legacyTitle) ? legacyTitle : "Untitled page";
     return { id, legacyTitle, defaultTitle, isQuickNote: Boolean(timestamp), isStudyNote };
   }
 
@@ -293,6 +318,11 @@
     titleLabel.htmlFor = title.id;
     titleLabel.textContent = isQuickNote ? "Note title (optional)" : isStudyNote ? "Study note title (optional)" : "Page title";
     if (isStudyNote) title.placeholder = defaultTitle;
+    const titleError = document.createElement("p");
+    titleError.id = "aw-quick-note-title-error";
+    titleError.setAttribute("role", "status");
+    titleError.setAttribute("aria-atomic", "true");
+    title.setAttribute("aria-describedby", titleError.id);
     const body = document.createElement("div");
     body.id = "aw-quick-note-body";
     body.contentEditable = "true";
@@ -334,6 +364,7 @@
     status.setAttribute("aria-atomic", "true");
 
     let visual = false;
+    let lastTitle = "";
     let tagged = false;
     let studyTags;
     let studyTagAt;
@@ -341,10 +372,24 @@
     let range;
     let originalSource;
     let initialVisual;
+    function checkTitle() {
+      const message = validNoteTitle(title.value) ? ""
+        : "Use a single line for the title, without control characters. This title has not been saved; correct it or clear the field.";
+      if (titleError.textContent !== message) titleError.textContent = message;
+      if (message) {
+        title.setAttribute("aria-invalid", "true");
+        return false;
+      }
+      title.removeAttribute("aria-invalid");
+      lastTitle = title.value;
+      return true;
+    }
     function checkStudyTags() {
       if (tagInput.disabled) return true;
       const nextTags = normalizeStudyTags(tagInput.value);
-      const message = nextTags === null ? "Use only letters, numbers, colons, hyphens or underscores in topic tags." : "";
+      const message = nextTags === null
+        ? "Use at least one letter or number per topic tag. Colons, hyphens and underscores are also allowed. This value has not been saved; correct it or clear the optional field."
+        : "";
       if (tagError.textContent !== message) tagError.textContent = message;
       if (message) {
         tagInput.setAttribute("aria-invalid", "true");
@@ -355,14 +400,38 @@
       return true;
     }
     function sync() {
-      checkStudyTags();
+      const titleValid = checkTitle();
+      const tagsValid = checkStudyTags();
       const blocks = readBody(body);
-      const note = formatNote({ title: title.value, blocks, tagged, studyTags, studyTagAt }, defaultTitle);
+      // Keep saving valid writing even when one optional field is invalid.
+      // Do not silently overwrite a previously saved title or tags.
+      const note = formatNote({ title: lastTitle, blocks, tagged, studyTags, studyTagAt }, defaultTitle);
       const value = initialVisual === note ? originalSource : note;
-      if (editor.value === value) return;
-      editor.value = value;
-      editor.dispatchEvent(new Event("input", { bubbles: true }));
+      if (editor.value !== value) {
+        editor.value = value;
+        editor.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      return titleValid && tagsValid;
     }
+    function readyToLeave(showFeedback, forSave = false) {
+      if (!visual) return true;
+      const valid = sync();
+      if (!valid) {
+        if (showFeedback) (title.hasAttribute("aria-invalid") ? title : tagInput).focus();
+        return false;
+      }
+      if (forSave && !title.value.trim() && !body.textContent.trim()) {
+        if (showFeedback) {
+          status.textContent = "Add a title or write something before saving this note.";
+          body.focus();
+        }
+        return false;
+      }
+      return true;
+    }
+    // The draft guard must check fields that the visual serializer cannot put
+    // into the wiki source, not merely the last serialized editor.value.
+    window.archivewikiVisualDraftReady = readyToLeave;
     function focusWriting() {
       body.focus();
       if (writingArea && isStudyNote && Number(form.elements.namedItem("date")?.value) === 0 &&
@@ -383,6 +452,9 @@
         return;
       }
       title.value = model.title;
+      lastTitle = model.title;
+      titleError.textContent = "";
+      title.removeAttribute("aria-invalid");
       tagged = model.tagged;
       studyTags = model.studyTags;
       studyTagAt = model.studyTagAt;
@@ -404,11 +476,7 @@
     }
     const toVisual = button("Open visual editor", () => openVisual(true));
     const toWiki = button("Use wiki editor", () => {
-      if (!checkStudyTags()) {
-        tagInput.focus();
-        return;
-      }
-      sync();
+      if (!readyToLeave(true)) return;
       tagInput.disabled = true;
       closePicker(false);
       visual = false;
@@ -480,6 +548,7 @@
     matches.setAttribute("aria-label", "Matching pages");
     let linkTimer;
     let linkLookup;
+    let linkComposing = false;
     function stopLinkSearch() {
       clearTimeout(linkTimer);
       linkLookup?.abort();
@@ -515,26 +584,34 @@
     async function findPages(value) {
       const request = new AbortController();
       linkLookup = request;
+      searchStatus.textContent = "Looking for matching pages…";
+      const timeout = setTimeout(() => {
+        if (linkLookup !== request) return;
+        request.abort();
+        linkLookup = undefined;
+        searchStatus.textContent = "Page lookup timed out. Try searching again.";
+      }, 8000);
       try {
         const params = new URLSearchParams({ q: value });
         const response = await fetch("/_archivewiki/page-titles?" + params, { signal: request.signal });
         if (!response.ok) throw new Error("Lookup failed");
         const pages = await response.json();
-        if (linkLookup !== request || picker.hidden) return;
-        const wanted = Array.isArray(pages) ? pages.filter(page => page &&
-          typeof page.id === "string" && page.id !== id && pageIdPattern.test(page.id) &&
-          typeof page.title === "string" && page.title.trim()) : [];
+        if (linkLookup !== request || picker.hidden || query.value.trim() !== value) return;
+        if (!Array.isArray(pages)) throw new Error("Lookup failed");
+        const wanted = linkPages(pages, id);
         for (const page of wanted) {
           const item = document.createElement("li");
-          const duplicate = wanted.some(other => other !== page && other.title === page.title);
-          item.append(button(duplicate ? page.title + " (" + page.id.replaceAll(":", " / ") + ")" : page.title,
-            () => insertPageLink(page)));
+          item.append(button(page.label, () => insertPageLink(page)));
           matches.append(item);
         }
         searchStatus.textContent = wanted.length === 0 ? "No matching pages." :
-          wanted.length === 1 ? "1 matching page." : wanted.length + " matching pages.";
+          (wanted.length === 1 ? "1 matching page." : wanted.length + " matching pages.") +
+          " Use Tab or Down Arrow to select a page, or Escape to cancel.";
       } catch (_) {
         if (linkLookup === request) searchStatus.textContent = "Could not find pages. Try searching again.";
+      } finally {
+        clearTimeout(timeout);
+        if (linkLookup === request) linkLookup = undefined;
       }
     }
 
@@ -544,6 +621,7 @@
         return;
       }
       saveSelection();
+      linkComposing = false;
       query.value = "";
       matches.replaceChildren();
       searchStatus.textContent = "";
@@ -554,15 +632,26 @@
     });
     linkButton.setAttribute("aria-controls", picker.id);
     linkButton.setAttribute("aria-expanded", "false");
-    query.addEventListener("input", event => {
+    function queueLinkSearch() {
       stopLinkSearch();
       matches.replaceChildren();
       searchStatus.textContent = "";
       const value = query.value.trim();
-      if (value && !event.isComposing) linkTimer = setTimeout(() => findPages(value), 250);
+      if (value && !linkComposing) linkTimer = setTimeout(() => findPages(value), 250);
+    }
+    query.addEventListener("input", event => {
+      if (!event.isComposing) queueLinkSearch();
+    });
+    query.addEventListener("compositionstart", () => {
+      linkComposing = true;
+      queueLinkSearch();
+    });
+    query.addEventListener("compositionend", () => {
+      linkComposing = false;
+      queueLinkSearch();
     });
     picker.addEventListener("keydown", event => {
-      if (event.isComposing || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.isComposing || linkComposing || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       if (event.key === "Escape") {
         event.preventDefault();
         closePicker(true);
@@ -599,7 +688,7 @@
       ideas.append(item);
     }
     prompts.append(summary, ideas);
-    panel.append(titleLabel, title);
+    panel.append(titleLabel, title, titleError);
     if (isStudyNote) panel.append(tagGroup);
     panel.append(bodyLabel);
     if (isStudyNote) panel.append(writingHelp);
@@ -625,15 +714,8 @@
       if (event.submitter?.name === "do[save]") {
         // Explicit validation works even if the core wiki form disables native
         // validation, and does not trap users who choose Cancel instead.
-        if (!checkStudyTags()) {
+        if (!readyToLeave(true, true)) {
           event.preventDefault();
-          tagInput.focus();
-          return;
-        }
-        if (!title.value.trim() && !body.textContent.trim()) {
-          event.preventDefault();
-          status.textContent = "Add a title or write something before saving this note.";
-          body.focus();
           return;
         }
       }

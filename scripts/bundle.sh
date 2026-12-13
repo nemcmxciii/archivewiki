@@ -3,8 +3,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 MINIMUM_MACOS=12.0
+fail() { echo "ERROR: $*" >&2; exit 1; }
+for dir in build resources dist; do
+  [[ ! -L "$dir" && ( ! -e "$dir" || -d "$dir" ) ]] || fail "$dir must be a real directory"
+done
 APP_VERSION="$(bash scripts/version.sh version)"
 DMG_NAME="$(bash scripts/version.sh artifact)"
+for output in "dist/$DMG_NAME" "dist/$DMG_NAME.sha256" "dist/ArchiveWiki.dmg"; do
+  [[ ! -L "$output" && ( ! -e "$output" || -f "$output" ) ]] || fail "$output must be a regular file"
+done
 BUILD_NUMBER="$(bash scripts/version.sh build)"
 SOURCE_COMMIT=unknown
 SOURCE_DIRTY=true
@@ -87,13 +94,18 @@ codesign --force --sign - "$APP/Contents/Resources/php"   # sign the helper bina
 codesign --force --sign - "$APP/Contents/Resources/auth-helper"
 codesign --force --deep --sign - "$APP"
 # Disk image with the app plus a shortcut to /Applications, so the user can drag-and-drop to install
-STAGE=build/dmg; rm -rf "$STAGE"; mkdir -p "$STAGE"
+STAGE="$(mktemp -d build/dmg.XXXXXXXX)"
+DMG_STAGE="$(mktemp -d dist/.archivewiki-dmg.XXXXXXXX)"
+trap 'rm -rf "$STAGE" "$DMG_STAGE"' EXIT
 ditto "$APP" "$STAGE/ArchiveWiki.app"
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname "ArchiveWiki" -srcfolder "$STAGE" -ov -format UDZO "dist/$DMG_NAME" >/dev/null
-rm -rf "$STAGE"
+hdiutil create -volname "ArchiveWiki" -srcfolder "$STAGE" -format UDZO "$DMG_STAGE/$DMG_NAME" >/dev/null
 # The checksum names the versioned installer exactly, so it remains usable after download.
-(cd dist && shasum -a 256 "$DMG_NAME" > "$DMG_NAME.sha256")
+(cd "$DMG_STAGE" && shasum -a 256 "$DMG_NAME" > "$DMG_NAME.sha256")
+# Replace output names only with freshly completed regular files. Do not
+# truncate an existing sidecar or disk image (which may be a hard link).
+mv -f "$DMG_STAGE/$DMG_NAME" "dist/$DMG_NAME"
+mv -f "$DMG_STAGE/$DMG_NAME.sha256" "dist/$DMG_NAME.sha256"
 # Preserve the legacy local filename without duplicating the disk image on disk.
 rm -f "dist/ArchiveWiki.dmg"
 ln "dist/$DMG_NAME" "dist/ArchiveWiki.dmg"

@@ -7,7 +7,7 @@ use std::{
     collections::BTreeMap,
     ffi::CString,
     fs::{self, DirBuilder, File, FileTimes, Metadata, OpenOptions},
-    io::{self, Write},
+    io::{self, BufWriter, Read, Write},
     os::unix::{
         ffi::OsStrExt,
         fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
@@ -16,6 +16,10 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     sync::atomic::{AtomicU64, Ordering},
+};
+use zip::{
+    write::{FullFileOptions, SimpleFileOptions},
+    CompressionMethod, DateTime, ZipWriter,
 };
 
 use crate::{archive, snapshot};
@@ -235,8 +239,16 @@ fn preserve_times(dest: &File, source: &Metadata) -> Result<()> {
 }
 
 fn copy_file(source: &mut File, source_meta: &Metadata, dest: &Path) -> Result<()> {
+    archive::ensure_staging_space(
+        dest.parent().context("Backup file has no parent folder")?,
+        source_meta.len(),
+        1,
+    )?;
     let mut out = private_file(dest)?;
-    let copied = io::copy(source, &mut out)?;
+    let copied = io::copy(
+        &mut source.take(source_meta.len().saturating_add(1)),
+        &mut out,
+    )?;
     if copied != source_meta.len() {
         return Err(changed(dest));
     }
@@ -405,6 +417,136 @@ fn capture(wiki: &Path, stage: Option<&Path>) -> Result<Inventory> {
     Ok(inventory)
 }
 
+// The DOS field is a local wall-clock time with two-second resolution. It is
+// only a compatibility fallback; preserve Unix seconds in UT or NTFS fields.
+fn dos_mtime(seconds: i64) -> DateTime {
+    let raw = seconds as libc::time_t;
+    // SAFETY: libc::tm is plain C data and localtime_r initializes it on success.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let result = unsafe { libc::localtime_r(&raw, &mut tm) };
+    if result.is_null() {
+        return DateTime::default();
+    }
+    let year = tm.tm_year + 1900;
+    if year < 1980 {
+        return DateTime::default();
+    }
+    if year > 2107 {
+        return DateTime::from_date_and_time(2107, 12, 31, 23, 59, 58)
+            .expect("valid ZIP maximum date");
+    }
+    DateTime::from_date_and_time(
+        year as u16,
+        (tm.tm_mon + 1) as u8,
+        tm.tm_mday as u8,
+        tm.tm_hour as u8,
+        tm.tm_min as u8,
+        tm.tm_sec as u8,
+    )
+    .unwrap_or_default()
+}
+
+fn zip_options(meta: &Metadata) -> Result<FullFileOptions<'static, 'static>> {
+    let seconds = meta.mtime();
+    let ordinary = (315_532_800..=i64::from(i32::MAX)).contains(&seconds);
+    let base = SimpleFileOptions::default()
+        .compression_method(if meta.is_dir() {
+            CompressionMethod::Stored
+        } else {
+            CompressionMethod::Deflated
+        })
+        .last_modified_time(dos_mtime(seconds))
+        .unix_permissions(if meta.is_dir() { 0o700 } else { 0o600 })
+        // Allow ZIP64 before reaching the classic entry-size boundary (Deflate
+        // may expand incompressible inputs slightly).
+        .large_file(meta.is_file() && meta.len() >= 3 * 1024 * 1024 * 1024);
+    if ordinary {
+        // Standard Info-ZIP extended UTC timestamp; independent unzip readers
+        // preserve the exact whole second used by DokuWiki.
+        return Ok(base.with_extended_timestamp(Some(seconds as u32), None, None)?);
+    }
+    // DOS clamps dates before 1980 and UT's signed Unix time range ends in 2038.
+    // Use a widely understood 64-bit Windows FILETIME field for these uncommon
+    // dates rather than silently changing an imported archival file timestamp.
+    const EPOCH_TICKS: i128 = 116_444_736_000_000_000;
+    let ticks =
+        EPOCH_TICKS + i128::from(seconds) * 10_000_000 + i128::from(meta.mtime_nsec()) / 100;
+    let ticks = u64::try_from(ticks)
+        .ok()
+        .filter(|ticks| *ticks != 0)
+        .context("File modification time is outside the ZIP timestamp range")?;
+    let options = base.with_ntfs_times(ticks, 0, 0)?;
+    if (0..=i64::from(i32::MAX)).contains(&seconds) {
+        Ok(options.with_extended_timestamp(Some(seconds as u32), None, None)?)
+    } else {
+        Ok(options)
+    }
+}
+
+fn write_zip_entry(writer: &mut ZipWriter<BufWriter<File>>, tree: &Path, rel: &Path) -> Result<()> {
+    let path = tree.join(rel);
+    let meta = regular_or_dir(&path)?;
+    let name = rel
+        .to_str()
+        .context("Backup ZIP entry names must be valid UTF-8")?;
+    let options = zip_options(&meta)?;
+    if meta.is_dir() {
+        writer.add_directory(name, options)?;
+        let mut names = fs::read_dir(&path)?
+            .map(|entry| entry.map(|item| item.file_name()))
+            .collect::<io::Result<Vec<_>>>()?;
+        names.sort();
+        for child in names {
+            write_zip_entry(writer, tree, &rel.join(child))?;
+        }
+    } else {
+        let mut source = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&path)?;
+        if !FileState::of(&meta).matches(&source.metadata()?) {
+            return Err(changed(&path));
+        }
+        writer.start_file(name, options)?;
+        let copied = io::copy(
+            &mut (&mut source).take(meta.len().saturating_add(1)),
+            writer,
+        )?;
+        if copied != meta.len() || !FileState::of(&meta).matches(&source.metadata()?) {
+            return Err(changed(&path));
+        }
+    }
+    Ok(())
+}
+
+fn write_staged_zip(tree: &Path, zip: &Path, with_metadata: bool) -> Result<()> {
+    let mut writer = ZipWriter::new(BufWriter::new(private_file(zip)?));
+    for root in ["data", "conf", snapshot::MANIFEST] {
+        write_zip_entry(&mut writer, tree, Path::new(root))?;
+    }
+    if with_metadata {
+        write_zip_entry(&mut writer, tree, Path::new(ABOUT))?;
+    }
+    let mut file = writer.finish()?;
+    file.flush()?;
+    file.get_ref().sync_all()?;
+    Ok(())
+}
+
+fn verify_round_trip_mtimes(tree: &Path, check: &Path, files: &[PathBuf]) -> Result<()> {
+    for relative in files {
+        let staged = fs::metadata(tree.join(relative))?.mtime();
+        let unpacked = fs::metadata(check.join(relative))?.mtime();
+        if staged != unpacked {
+            bail!(
+                "Backup timestamp did not survive ZIP verification: {}",
+                relative.display()
+            );
+        }
+    }
+    Ok(())
+}
+
 pub fn checksum_path(archive: &Path) -> PathBuf {
     let mut path = archive.as_os_str().to_owned();
     path.push(".sha256");
@@ -474,13 +616,26 @@ fn publish(
             return Err(error).context("publishing the backup checksum");
         }
         if let Err(error) = fs::hard_link(staged_zip, &out) {
-            fs::remove_file(&sidecar).context("removing unpublished backup checksum")?;
+            // An external sync tool may have replaced the pathname after our
+            // hard link was created. Never remove another process's checksum.
+            let ours = fs::metadata(staged_checksum)?;
+            match fs::symlink_metadata(&sidecar) {
+                Ok(current) if current.dev() == ours.dev() && current.ino() == ours.ino() => {
+                    fs::remove_file(&sidecar).context("removing unpublished backup checksum")?
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                _ => bail!(
+                    "The published checksum name changed concurrently; it has been left untouched."
+                ),
+            }
             fs::remove_file(staged_checksum)?;
             if error.kind() == io::ErrorKind::AlreadyExists {
                 continue;
             }
             return Err(error).context("publishing the verified backup");
         }
+        File::open(parent_path(&out)?)?.sync_all()
+            .context("The verified files were published, but their directory could not be synchronized. Keep the files and retry verification before relying on them.")?;
         return Ok(out);
     }
     bail!("could not allocate a unique backup filename")
@@ -589,7 +744,8 @@ fn create_archive(
             bail!("Wiki files changed during backup. Retry when the wiki is idle.");
         }
     }
-    let count = snapshot::list_files(&tree)?.len();
+    let files = snapshot::list_files(&tree)?;
+    let count = files.len();
     if let Some(metadata) = snapshot_metadata {
         let mut file = private_file(&tree.join(ABOUT))?;
         file.write_all(metadata(count).as_bytes())?;
@@ -602,16 +758,32 @@ fn create_archive(
         fs::Permissions::from_mode(0o600),
     )?;
     let staged_zip = private.0.join("archive.zip");
-    let mut zip = Command::new("/usr/bin/zip");
-    zip.args(["-q", "-r"])
-        .arg(&staged_zip)
-        .args(["data", "conf", snapshot::MANIFEST])
-        .current_dir(&tree);
-    if snapshot_metadata.is_some() {
-        zip.arg(ABOUT);
-    }
-    command_ok(&mut zip, "Creating the staged backup ZIP")?;
-    fs::set_permissions(&staged_zip, fs::Permissions::from_mode(0o600))?;
+    // Space for an incompressible ZIP plus its independent verification tree.
+    let payload_size = files.iter().try_fold(0u64, |size, rel| -> Result<u64> {
+        size.checked_add(fs::metadata(tree.join(rel))?.len())
+            .context("Backup data size overflow")
+    })?;
+    let manifest_size = fs::metadata(tree.join(snapshot::MANIFEST))?.len();
+    let about_size = if snapshot_metadata.is_some() {
+        fs::metadata(tree.join(ABOUT))?.len()
+    } else {
+        0
+    };
+    let total = payload_size
+        .checked_add(manifest_size)
+        .and_then(|n| n.checked_add(about_size))
+        .context("Backup data size overflow")?;
+    let required = total
+        .checked_mul(2)
+        .and_then(|n| n.checked_add(total / 100))
+        .context("Backup verification would exceed addressable storage")?;
+    archive::ensure_staging_space(
+        &private.0,
+        required,
+        (count as u64).saturating_mul(2).saturating_add(4),
+    )?;
+    write_staged_zip(&tree, &staged_zip, snapshot_metadata.is_some())
+        .context("Creating the staged backup ZIP")?;
     command_ok(
         Command::new("/usr/bin/unzip")
             .args(["-tq"])
@@ -623,6 +795,7 @@ fn create_archive(
     let check = private.0.join("verification");
     archive::extract_archive(&staged_zip, &check, &entries)?;
     let verification = snapshot::verify_tree(&check)?;
+    verify_round_trip_mtimes(&tree, &check, &files)?;
     if !verification.ok()
         || (snapshot_metadata.is_some() && verification.metadata_unchecked)
         || fs::read(check.join(snapshot::MANIFEST))? != fs::read(tree.join(snapshot::MANIFEST))?
@@ -774,6 +947,41 @@ mod tests {
                 .to_string_lossy()
                 .starts_with(".archivewiki-stage-")
         }));
+    }
+
+    #[test]
+    fn backup_preserves_pre_1980_and_post_2038_mtimes() {
+        let (root, wiki, destination) = sample();
+        let before_1980 = UNIX_EPOCH - Duration::from_secs(157_744_739);
+        let after_2038 = UNIX_EPOCH + Duration::from_secs(2_209_010_461);
+        let fixtures = [
+            ("data/media/old.txt", before_1980),
+            ("data/media/future.txt", after_2038),
+        ];
+        for (relative, time) in fixtures {
+            write(&wiki, relative, b"archival file timestamp");
+            let file = File::open(wiki.join(relative)).unwrap();
+            file.set_times(FileTimes::new().set_modified(time))
+                .expect("macOS filesystem must support the fixture timestamp");
+            assert_eq!(file.metadata().unwrap().modified().unwrap(), time);
+        }
+        let (zip, count) =
+            create_archive(&wiki, &destination.join("timestamp.zip"), None, None).unwrap();
+        assert_eq!(count, 4);
+        assert_eq!(snapshot::verify_archive_checksum(&zip).unwrap(), Some(true));
+        let check = root.0.join("timestamp-check");
+        archive::extract_archive(&zip, &check, &archive::inspect_archive(&zip).unwrap()).unwrap();
+        for (relative, time) in fixtures {
+            assert_eq!(
+                fs::metadata(check.join(relative))
+                    .unwrap()
+                    .modified()
+                    .unwrap(),
+                time,
+                "{relative}"
+            );
+        }
+        assert!(snapshot::verify_tree(&check).unwrap().ok());
     }
 
     #[test]

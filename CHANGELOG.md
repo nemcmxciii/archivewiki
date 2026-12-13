@@ -3,6 +3,21 @@
 All notable changes to versioned ArchiveWiki releases are documented here. Versions follow [Semantic Versioning](https://semver.org/).
 The project is in active 0.x development; the initial entries summarize earlier untagged development builds.
 
+## [0.4.1] — 2026-12-13
+
+Corrective maintenance release following the Phase 1–4 quality-control review.
+
+### Fixed
+
+- Engine upgrades supplied by the app now stage and verify before replacing an existing wiki; a verified pre-update backup and the previous wiki are preserved until the new engine is working. Bundled PHP is validated before atomically replacing the writable runtime, and an interrupted in-app PHP update restores the exact previous runtime.
+- Loopback HTTP requests now reject alternate spellings and filesystem aliases that could bypass protected wiki-directory rules; runtime update downloads require HTTPS and ignore local curl configuration.
+- Release checks compare the packaged app and pinned runtime with the trusted build. Local build outputs and PHP publication are guarded against mismatched or unsafe artifacts.
+- Backup extraction, manifest processing and publication are more resilient to excessive expansion, interrupted writes and unusual file modification dates. A restore interrupted before its health check completes now returns to the previous wiki.
+- Unsaved invalid visual-editor input can no longer be mistaken for an entirely saved draft. Search results and link suggestions have clearer distinct names, timeout guidance and improved keyboard and IME behavior.
+- File activity avoids selecting dangling links or reserved download destinations, and reports ambiguous download results without revealing a potentially incorrect file.
+
+The existing PHP 8.3.37 and DokuWiki 2026-07-14d pins, terminal theme, preserved wiki content and earlier backup compatibility remain unchanged.
+
 ## [0.4.0] — 2026-12-12
 
 ### Accessibility and usability
@@ -58,3 +73,4 @@ First versioned macOS application release.
 [0.2.0]: https://github.com/nemcmxciii/archivewiki/releases/tag/v0.2.0
 [0.3.0]: https://github.com/nemcmxciii/archivewiki/releases/tag/v0.3.0
 [0.4.0]: https://github.com/nemcmxciii/archivewiki/releases/tag/v0.4.0
+[0.4.1]: https://github.com/nemcmxciii/archivewiki/releases/tag/v0.4.1

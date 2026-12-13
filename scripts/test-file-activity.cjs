@@ -65,6 +65,7 @@ const saved = id => ({id, message: "Backup saved.", active: false, failed: false
 
 test("file operations expose stable unique visible names and the result description", () => {
   const f = fixture();
+  assert.match(f.root.innerHTML, /<ul role="list" aria-label="File operations"/);
   f.render([saved("2"), saved("1")], "Backup saved.", false);
   const [[first], [second]] = f.list.children.map(row => [row.children]);
   assert.equal(first[0].textContent, "Item 2: Backup saved.");

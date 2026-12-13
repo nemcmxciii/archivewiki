@@ -42,8 +42,21 @@ async function labelArchiveSearchResults() {
     }
   }
   for (const [id, title] of distinguishArchiveTitles(matches)) {
-    for (const link of linksById.get(id) ?? []) {
-      if (link.textContent !== title) link.textContent = title;
+    const links = linksById.get(id) ?? [];
+    const contextName = link => link.closest?.(".search_quickhits") ? "title match" : "page text match";
+    const duplicateContexts = new Map();
+    for (const link of links) {
+      const context = contextName(link);
+      duplicateContexts.set(context, (duplicateContexts.get(context) || 0) + 1);
+    }
+    const seen = new Map();
+    for (const link of links) {
+      const context = contextName(link);
+      const number = (seen.get(context) || 0) + 1;
+      seen.set(context, number);
+      const label = links.length === 1 ? title
+        : title + " — " + context + (duplicateContexts.get(context) > 1 ? " " + number : "");
+      if (link.textContent !== label) link.textContent = label;
     }
   }
 }

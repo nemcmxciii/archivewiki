@@ -113,6 +113,7 @@ cmp resources/php php
 TEST_DOWNLOAD_FILE="$FIXTURE/good-php.tgz" run
 cmp build/php.tgz good-php.tgz
 test ! -e "$TEST_MARKER"
+grep -q -- '^-q --proto =https --proto-redir =https --tlsv1.2 ' "$TEST_CURL_LOG"
 
 # A digest alone does not make an unsupported layout or wrong release acceptable.
 mkdir malicious
