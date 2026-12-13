@@ -53,6 +53,7 @@
         li[data-failed] p { color: var(--aw-terminal-error, #f1c08e); }
         button {
           margin: .4rem .4rem 0 0;
+          min-block-size: 2.25rem;
           padding: .3rem .45rem;
           border: 1px solid var(--aw-terminal-line, #58955c);
           border-radius: 0;
@@ -82,19 +83,22 @@
     const suspended = new Set();
     let previousFocus;
     const post = message => window.ipc?.postMessage(message);
-    function button(text, command) {
+    function button(text, command, descriptionId) {
       const action = document.createElement("button");
       action.type = "button";
       action.textContent = text;
+      action.setAttribute("aria-describedby", descriptionId);
       action.addEventListener("click", () => post(command));
       return action;
     }
     render = (activities, announcement, restoring) => {
       const ids = new Set(activities.map(activity => activity.id));
       const focused = root.activeElement;
+      let removedFocusIndex = -1;
+      const previousRows = Array.from(list.children);
       for (const [id, item] of rows) {
         if (ids.has(id)) continue;
-        if (item.row.contains(focused)) summary.focus();
+        if (item.row.contains(focused)) removedFocusIndex = previousRows.indexOf(item.row);
         item.row.remove();
         rows.delete(id);
       }
@@ -105,18 +109,25 @@
           const row = document.createElement("li");
           row.dataset.activityId = activity.id;
           const message = document.createElement("p");
-          const reveal = button("Show in Finder", `file-activity:reveal:${activity.id}`);
-          const dismiss = button("Dismiss", `file-activity:dismiss:${activity.id}`);
+          message.id = `file-activity-message-${activity.id}`;
+          // Keep the visible and spoken names unique, even for identical operations.
+          const reveal = button(`Show in Finder (item ${activity.id})`, `file-activity:reveal:${activity.id}`, message.id);
+          const dismiss = button(`Dismiss (item ${activity.id})`, `file-activity:dismiss:${activity.id}`, message.id);
           row.append(message, reveal, dismiss);
           item = { row, message, reveal, dismiss };
           rows.set(activity.id, item);
           list.insertBefore(row, list.children[index] ?? null);
         }
-        if (item.message.textContent !== activity.message) item.message.textContent = activity.message;
+        const message = `Item ${activity.id}: ${activity.message}`;
+        if (item.message.textContent !== message) item.message.textContent = message;
         item.row.toggleAttribute("data-failed", activity.failed);
         item.dismiss.hidden = activity.active;
-        if (focused === item.reveal && !activity.can_reveal) item.dismiss.focus();
         item.reveal.hidden = !activity.can_reveal;
+        if (focused === item.reveal && item.reveal.hidden) {
+          (item.dismiss.hidden ? summary : item.dismiss).focus();
+        } else if (focused === item.dismiss && item.dismiss.hidden) {
+          (item.reveal.hidden ? summary : item.reveal).focus();
+        }
       }
       if (panel.hidden && activities.length) {
         panel.hidden = false;
@@ -124,17 +135,31 @@
       }
       list.hidden = activities.length === 0;
       empty.hidden = activities.length !== 0;
+      if (removedFocusIndex >= 0) {
+        // Focus the equivalent nearby action after dismissal, or the summary if
+        // no completed operation remains. Don't send users back to the page top.
+        const remaining = activities.map(activity => rows.get(activity.id));
+        const start = Math.min(removedFocusIndex, remaining.length - 1);
+        const candidates = start < 0 ? [] : [
+          ...remaining.slice(start),
+          ...remaining.slice(0, start).reverse()
+        ];
+        const next = candidates.find(item => !item.dismiss.hidden);
+        (next ? next.dismiss : summary).focus();
+      }
       if (restoring) {
         const active = document.activeElement;
         if (active && active !== document.body && active !== host && !suspended.size) {
           previousFocus = active;
+          panel.open = true;
+          summary.focus({ preventScroll: true });
         }
         for (const element of document.body.children) {
           if (element === host || element.inert) continue;
           element.inert = true;
           suspended.add(element);
         }
-        if (previousFocus && document.activeElement === document.body) summary.focus({ preventScroll: true });
+        if (document.activeElement === document.body) summary.focus({ preventScroll: true });
       } else {
         for (const element of suspended) element.inert = false;
         suspended.clear();
@@ -144,6 +169,17 @@
       if (announcement) live.textContent = announcement;
     };
     document.body.append(host);
+    function avoidCoveringFocus(event) {
+      if (panel.hidden || !panel.open || event.target === host || !event.target?.getBoundingClientRect) return;
+      const target = event.target.getBoundingClientRect();
+      const overlay = panel.getBoundingClientRect();
+      if (target.width > 0 && target.height > 0 &&
+          target.left < overlay.right && target.right > overlay.left &&
+          target.top < overlay.bottom && target.bottom > overlay.top) {
+        panel.open = false;
+      }
+    }
+    document.addEventListener("focusin", avoidCoveringFocus);
     if (queued) render(...queued);
     post("file-activity:ready");
     window.addEventListener("pageshow", event => {

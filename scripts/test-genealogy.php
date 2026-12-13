@@ -63,6 +63,7 @@ namespace {
     require dirname(__DIR__) . '/vendor/plugins/awgenealogy/syntax/person.php';
     require dirname(__DIR__) . '/vendor/plugins/awgenealogy/syntax/directory.php';
     require dirname(__DIR__) . '/vendor/plugins/awgenealogy/syntax/familygroup.php';
+    require dirname(__DIR__) . '/vendor/plugins/awgenealogy/syntax/newperson.php';
 
     mkdir($GLOBALS['archivewikiTestWikiRoot'], 0777, true);
     $GLOBALS['archivewikiTestPages'] = [
@@ -136,7 +137,16 @@ namespace {
 
     $familyForm = $helper->familyFormHtml('genealogy:families:example');
     requireContains($familyForm, 'Find or add a person');
-    requireContains($familyForm, '<label class="awg-family-field"><span>Find or add a person</span><input type="text" class="awg-person-input"');
+    requireContains($familyForm, 'Find or add a person — Parent or partner 1');
+    requireContains($familyForm, 'Find or add a person — Parent or partner 2');
+    requireContains($familyForm, 'Find or add a child — Child 1');
+    requireContains($familyForm, 'Find or add a child — Child 2');
+    requireContains($familyForm, 'aria-label="Born — Parent or partner 1"');
+    requireContains($familyForm, 'aria-label="Born — Child 2"');
+    requireContains($familyForm, 'Remove child 2');
+    requireContains($familyForm, '2 child rows of 20.');
+    requireContains($familyForm, 'Family Group Sheet title (required)');
+    requireContains($familyForm, 'required maxlength="120"');
     requireContains($familyForm, 'data-people=');
     requireContains($familyForm, 'name="father[id]" value="genealogy:alice"');
     requireContains($familyForm, 'name="children[0][id]" value="genealogy:child"');
@@ -161,6 +171,57 @@ namespace {
 
     $newFamilyForm = $helper->familyFormHtml('genealogy:families:start', true);
     requireContains($newFamilyForm, 'name="parent_roles[father]" value="none"');
+    // Verify programmatic relationships before JavaScript starts, including two
+    // forms on a single page. Every text search has a real label, listbox, status
+    // description, and unique IDs. Empty names stay editable; linked names are
+    // explicitly readonly until the user clears or opts in to profile changes.
+    $markup = $familyForm . $newFamilyForm;
+    $doc = new \DOMDocument();
+    $priorErrors = libxml_use_internal_errors(true);
+    $doc->loadHTML('<?xml encoding="UTF-8"><html><body>' . $markup . '</body></html>');
+    libxml_clear_errors();
+    libxml_use_internal_errors($priorErrors);
+    $xpath = new \DOMXPath($doc);
+    $ids = [];
+    foreach ($xpath->query('//*[@id]') as $elem) {
+        $id = $elem->getAttribute('id');
+        if (isset($ids[$id])) throw new \RuntimeException('Duplicate accessibility ID: ' . $id);
+        $ids[$id] = true;
+    }
+    $lookups = $xpath->query('//input[@role="combobox"]');
+    if ($lookups->length !== 7) throw new \RuntimeException('Expected seven person lookup inputs across the two family forms.');
+    foreach ($lookups as $position => $input) {
+        $label = $xpath->query('ancestor::label', $input)->item(0);
+        $list = $xpath->query('//*[@id="' . $input->getAttribute('aria-controls') . '"][@role="listbox"]')->item(0);
+        $hint = $xpath->query('//*[@id="' . $input->getAttribute('aria-describedby') . '"][@role="status"]')->item(0);
+        if (!$label || trim($label->textContent) === '' || !$list || !$hint || !$list->hasAttribute('hidden') ||
+            $input->getAttribute('aria-expanded') !== 'false' || $input->getAttribute('aria-autocomplete') !== 'list' ||
+            ($position < 4) !== $input->hasAttribute('readonly')) {
+            throw new \RuntimeException('Person lookup lacks a persistent label, status, matching listbox, or correct linked state.');
+        }
+    }
+    foreach ($xpath->query('//*[@aria-label and @data-awg-label]') as $elem) {
+        if (strpos($elem->getAttribute('aria-label'), $elem->getAttribute('data-awg-label')) !== 0) {
+            throw new \RuntimeException('A contextual accessible name does not contain its visible label first.');
+        }
+    }
+    if ($xpath->query('//fieldset[contains(@class,"awg-child-row")]/legend')->length !== 3 ||
+        $xpath->query('//button[contains(@class,"awg-remove-child") and normalize-space(text())="Remove child 2"]')->length !== 1 ||
+        $xpath->query('//div[contains(@class,"awg-family-result") and @role="status" and @tabindex="-1"]')->length !== 2) {
+        throw new \RuntimeException('Child row groups, numbered remove controls, and focusable result statuses must be explicit.');
+    }
+
+    $newPersonRenderer = new class { public $info = []; public $doc = ''; };
+    $newPersonSyntax = new \syntax_plugin_awgenealogy_newperson();
+    $newPersonSyntax->render('xhtml', $newPersonRenderer, true);
+    requireContains($newPersonRenderer->doc, 'Person’s name (required)');
+    requireContains($newPersonRenderer->doc, 'class="awg-newperson-result" role="status" aria-live="polite" tabindex="-1"');
+    if (($newPersonRenderer->info['cache'] ?? null) !== false) throw new \RuntimeException('New person form must not reuse a cached security token.');
+    $ID = 'genealogy:families:example';
+    $familyRenderer = new class { public $info = []; public $doc = ''; };
+    $recentFamilySyntax->render('xhtml', $familyRenderer, ['new' => false]);
+    if (($familyRenderer->info['cache'] ?? null) !== false) throw new \RuntimeException('Family form must not cache person options or security tokens.');
+
     $prefilledFamilyForm = $helper->familyFormHtml('genealogy:families:start', true, 'genealogy:alice');
     requireContains($prefilledFamilyForm, 'Starting with Alice Example.');
     requireContains($prefilledFamilyForm, 'name="father[id]" value="genealogy:alice"');

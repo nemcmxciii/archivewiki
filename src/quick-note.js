@@ -5,6 +5,16 @@
     /%%|\/\/|''|\(\(|\)\)|&(?:[a-z]+|#\d+|#x[\da-f]+);|[\[\]{}_*\\~<|^\x60]|^(?:\s+|[-=]{2,}|>+|#{1,6}\s+|(?:\d+[.)]|[-+])\s+)/gi;
   const pageIdPattern = /^[\p{L}\p{N}\p{M}_-][\p{L}\p{N}\p{M}_.-]*(?::[\p{L}\p{N}\p{M}_-][\p{L}\p{N}\p{M}_.-]*)*$/u;
 
+  // Study notes have generated permanent verse links and a Tag-plugin line.
+  // Do not treat arbitrary fragments or plugin syntax as visual-editor content.
+  const passageLinkPattern = /^bible:[a-z0-9_]+:[1-9][0-9]*#verse_[1-9][0-9]*(?:_[1-9][0-9]*)?$/;
+  const topicTagPattern = /^[\p{L}\p{N}\p{M}_:-]+$/u;
+  const pageLink = id => pageIdPattern.test(id) || passageLinkPattern.test(id);
+  function normalizeStudyTags(value) {
+    const tags = value.trim().split(/\s+/).filter(Boolean);
+    return tags.every(tag => topicTagPattern.test(tag)) ? tags.join(" ") : null;
+  }
+
   function quoteText(text) {
     return text.replace(literalTokens, token => "<nowiki>" + token + "</nowiki>");
   }
@@ -49,7 +59,7 @@
         const [, , prefix, id, label] = match;
         // DokuWiki resolves namespaced links absolutely even without a leading colon.
         // The Move plugin may write this form when it updates an existing link.
-        if ((!prefix && !id.includes(":")) || !pageIdPattern.test(id) || !label.trim() || /\{\{.*\}\}/.test(label)) return null;
+        if ((!prefix && !id.includes(":")) || !pageLink(id) || !label.trim() || /\{\{.*\}\}/.test(label)) return null;
         runs.push({ text: label, bold, link: id, unprefixed: !prefix });
       } else bold = !bold;
       offset = match.index + match[0].length;
@@ -62,7 +72,18 @@
     return runs.map(run => run.text).join("").trim();
   }
 
-  function formatNote({ title, blocks, tagged }, defaultTitle) {
+  function blockGroups(blocks) {
+    let count = 0;
+    let previousItem = false;
+    for (const { type, runs } of blocks) {
+      if (!headingText(runs)) continue;
+      if (type !== "item" || !previousItem) count++;
+      previousItem = type === "item";
+    }
+    return count;
+  }
+
+  function formatNote({ title, blocks, tagged, studyTags, studyTagAt }, defaultTitle) {
     const text = [];
     let list = [];
     for (const { type, runs } of blocks) {
@@ -78,12 +99,15 @@
       text.push(type === "heading" ? "===== " + line + " =====" : line);
     }
     if (list.length) text.push(list.join("\n"));
+    if (studyTags !== undefined) {
+      text.splice(studyTagAt, 0, "{{tag>bible-study" + (studyTags ? " " + studyTags : "") + "}}");
+    }
     text.unshift("====== " + (title.trim() || defaultTitle) + " ======");
     if (tagged) text.push(journalTag);
     return text.join("\n\n") + "\n";
   }
 
-  function readNote(source, legacyTitle, defaultTitle) {
+  function readNote(source, legacyTitle, defaultTitle, isStudyNote = false) {
     const value = source.replace(/\r\n/g, "\n").replace(/^\n+/, "").trimEnd();
     if (!value) return { title: "", blocks: [], tagged: false };
     const lines = value.split("\n");
@@ -92,8 +116,20 @@
     const tagged = lines[lines.length - 1] === journalTag;
     if (tagged) lines.pop();
     const blocks = [];
+    let studyTags;
+    let studyTagAt;
     for (const line of lines) {
       if (!line.trim()) continue;
+      const studyTag = isStudyNote && line.match(/^\{\{tag>bible-study(?: (.+))?\}\}$/);
+      if (studyTag) {
+        const tags = studyTag[1] || "";
+        // Keep the Tag-plugin block at its original position; custom or multiple
+        // tag blocks stay in the wiki editor under the normal round-trip guard.
+        if (studyTags !== undefined || normalizeStudyTags(tags) !== tags) return null;
+        studyTags = tags;
+        studyTagAt = blockGroups(blocks);
+        continue;
+      }
       const heading = line.match(/^===== (.+) =====$/);
       const item = line.match(/^  \* (.+)$/);
       const type = heading ? "heading" : item ? "item" : "paragraph";
@@ -101,10 +137,10 @@
       if (!runs) return null;
       blocks.push({ type, runs });
     }
-    const note = { title, blocks, tagged };
+    const note = { title, blocks, tagged, studyTags, studyTagAt };
     // Leave custom templates and wiki markup as they are if this editor could change them.
     if (formatNote(note, defaultTitle).trimEnd() !== value) return null;
-    if (title === defaultTitle || (title === legacyTitle && !blocks.length)) note.title = "";
+    if (!isStudyNote && (title === defaultTitle || (title === legacyTitle && !blocks.length))) note.title = "";
     return note;
   }
 
@@ -131,7 +167,7 @@
         return;
       }
       const linkedPage = node.dataset?.awNoteLink;
-      if (linkedPage && pageIdPattern.test(linkedPage)) {
+      if (linkedPage && pageLink(linkedPage)) {
         runs.push({ text: node.textContent, bold, link: linkedPage, unprefixed: node.dataset.awNoteLinkUnprefixed === "true" });
         return;
       }
@@ -165,10 +201,12 @@
     return link;
   }
 
-  function showBody(body, blocks) {
+  function showBody(body, blocks, isStudyNote) {
     body.replaceChildren();
     let list;
-    for (const { type, runs } of blocks) {
+    let writingArea;
+    for (let index = 0; index < blocks.length; index++) {
+      const { type, runs } = blocks[index];
       const block = document.createElement(type === "heading" ? "h2" : type === "item" ? "li" : "p");
       for (const run of runs) {
         const content = run.link ? visualLink(run.link, run.text, run.unprefixed) : run.text;
@@ -188,7 +226,18 @@
         list = undefined;
         body.append(block);
       }
+      // A guided heading followed immediately by another heading gives keyboard
+      // users no paragraph to type in. Empty visual paragraphs do not change the
+      // saved source until the reader actually begins writing.
+      if (isStudyNote && type === "heading" &&
+          (!blocks[index + 1] || blocks[index + 1].type === "heading")) {
+        const paragraph = document.createElement("p");
+        paragraph.append(document.createElement("br"));
+        body.append(paragraph);
+        writingArea ||= paragraph;
+      }
     }
+    return writingArea;
   }
 
   function button(label, action) {
@@ -206,8 +255,10 @@
     const basename = id.split(":").pop();
     const timestamp = basename.match(/^note_(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})\d{2}_[a-f0-9]{8}$/);
     const legacyTitle = basename.replaceAll("_", " ");
-    const defaultTitle = timestamp ? "Quick note · " + timestamp[1] + " at " + timestamp[2] + ":" + timestamp[3] : legacyTitle;
-    return { id, legacyTitle, defaultTitle, isQuickNote: Boolean(timestamp) };
+    const isStudyNote = /^bible:notes:entry:[^:]+$/.test(id);
+    const defaultTitle = timestamp ? "Quick note · " + timestamp[1] + " at " + timestamp[2] + ":" + timestamp[3]
+      : isStudyNote ? "Study Note" : legacyTitle;
+    return { id, legacyTitle, defaultTitle, isQuickNote: Boolean(timestamp), isStudyNote };
   }
 
   function install() {
@@ -215,8 +266,15 @@
     const form = editor?.form;
     const context = noteEditingContext(form, window.JSINFO?.ACT);
     if (!context) return;
-    const { id, legacyTitle, defaultTitle, isQuickNote } = context;
-    if (!readNote(editor.value, legacyTitle, defaultTitle)) return;
+    const { id, legacyTitle, defaultTitle, isQuickNote, isStudyNote } = context;
+    if (!readNote(editor.value, legacyTitle, defaultTitle, isStudyNote)) {
+      if (isStudyNote) {
+        const help = document.createElement("p");
+        help.textContent = "This study note contains formatting that the visual editor cannot preserve. Continue in the wiki editor to keep it intact.";
+        editor.before(help);
+      }
+      return;
+    }
     const editBox = form.closest(".editBox");
     if (!editBox) return;
     const style = document.createElement("style");
@@ -225,7 +283,7 @@
 
     const panel = document.createElement("section");
     panel.className = "aw-quick-note";
-    panel.setAttribute("aria-label", isQuickNote ? "Quick Note" : "Visual editor");
+    panel.setAttribute("aria-label", isQuickNote ? "Quick Note" : isStudyNote ? "Study note" : "Visual editor");
     const title = document.createElement("input");
     title.type = "text";
     title.id = "aw-quick-note-title";
@@ -233,7 +291,8 @@
     title.dir = "auto";
     const titleLabel = document.createElement("label");
     titleLabel.htmlFor = title.id;
-    titleLabel.textContent = isQuickNote ? "Note title (optional)" : "Page title";
+    titleLabel.textContent = isQuickNote ? "Note title (optional)" : isStudyNote ? "Study note title (optional)" : "Page title";
+    if (isStudyNote) title.placeholder = defaultTitle;
     const body = document.createElement("div");
     body.id = "aw-quick-note-body";
     body.contentEditable = "true";
@@ -244,7 +303,31 @@
     const bodyLabel = document.createElement("p");
     bodyLabel.id = "aw-quick-note-body-label";
     bodyLabel.className = "aw-editor-label";
-    bodyLabel.textContent = isQuickNote ? "Note body" : "Page body";
+    bodyLabel.textContent = isQuickNote ? "Note body" : isStudyNote ? "Study note body" : "Page body";
+    const tagGroup = document.createElement("div");
+    tagGroup.hidden = true;
+    const tagLabel = document.createElement("label");
+    const tagInput = document.createElement("input");
+    tagInput.id = "aw-study-note-tags";
+    tagInput.type = "text";
+    tagInput.dir = "auto";
+    tagInput.disabled = true;
+    tagInput.autocomplete = "off";
+    tagLabel.htmlFor = tagInput.id;
+    tagLabel.textContent = "Topic tags (optional)";
+    const tagHelp = document.createElement("p");
+    tagHelp.id = "aw-study-note-tags-help";
+    tagHelp.textContent = "The Bible study tag is included automatically. Separate topics with spaces. Use hyphens or underscores within a topic.";
+    const tagError = document.createElement("p");
+    tagError.id = "aw-study-note-tags-error";
+    tagError.setAttribute("role", "status");
+    tagError.setAttribute("aria-atomic", "true");
+    tagInput.setAttribute("aria-describedby", tagHelp.id + " " + tagError.id);
+    tagGroup.append(tagLabel, tagHelp, tagInput, tagError);
+    const writingHelp = document.createElement("p");
+    writingHelp.id = "aw-study-note-writing-help";
+    writingHelp.textContent = "Write beneath the study headings. Use the formatting buttons for bold text, lists or links.";
+    if (isStudyNote) body.setAttribute("aria-describedby", writingHelp.id);
     const status = document.createElement("p");
     status.className = "aw-quick-note-feedback";
     status.setAttribute("role", "status");
@@ -252,27 +335,64 @@
 
     let visual = false;
     let tagged = false;
+    let studyTags;
+    let studyTagAt;
+    let writingArea;
     let range;
     let originalSource;
     let initialVisual;
+    function checkStudyTags() {
+      if (tagInput.disabled) return true;
+      const nextTags = normalizeStudyTags(tagInput.value);
+      const message = nextTags === null ? "Use only letters, numbers, colons, hyphens or underscores in topic tags." : "";
+      if (tagError.textContent !== message) tagError.textContent = message;
+      if (message) {
+        tagInput.setAttribute("aria-invalid", "true");
+        return false;
+      }
+      tagInput.removeAttribute("aria-invalid");
+      studyTags = nextTags;
+      return true;
+    }
     function sync() {
+      checkStudyTags();
       const blocks = readBody(body);
-      const note = formatNote({ title: title.value, blocks, tagged }, defaultTitle);
+      const note = formatNote({ title: title.value, blocks, tagged, studyTags, studyTagAt }, defaultTitle);
       const value = initialVisual === note ? originalSource : note;
       if (editor.value === value) return;
       editor.value = value;
       editor.dispatchEvent(new Event("input", { bubbles: true }));
     }
+    function focusWriting() {
+      body.focus();
+      if (writingArea && isStudyNote && Number(form.elements.namedItem("date")?.value) === 0 &&
+          body.contains(writingArea)) {
+        const caret = document.createRange();
+        caret.selectNodeContents(writingArea);
+        caret.collapse(true);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(caret);
+        saveSelection();
+      }
+    }
     function openVisual(moveFocus) {
-      const model = readNote(editor.value, legacyTitle, defaultTitle);
+      const model = readNote(editor.value, legacyTitle, defaultTitle, isStudyNote);
       if (!model) {
         status.textContent = "This page uses formatting available in the wiki editor. Continue editing here to preserve it.";
         return;
       }
       title.value = model.title;
       tagged = model.tagged;
+      studyTags = model.studyTags;
+      studyTagAt = model.studyTagAt;
+      tagInput.value = studyTags ?? "";
+      tagGroup.hidden = studyTags === undefined;
+      tagInput.disabled = tagGroup.hidden;
+      tagError.textContent = "";
+      tagInput.removeAttribute("aria-invalid");
       originalSource = editor.value;
-      showBody(body, model.blocks);
+      writingArea = showBody(body, model.blocks, isStudyNote);
       initialVisual = formatNote(model, defaultTitle);
       range = undefined;
       status.textContent = "";
@@ -280,11 +400,16 @@
       panel.hidden = false;
       editBox.classList.add("aw-quick-note-active");
       toVisual.hidden = true;
-      if (moveFocus) body.focus();
+      if (moveFocus) focusWriting();
     }
     const toVisual = button("Open visual editor", () => openVisual(true));
     const toWiki = button("Use wiki editor", () => {
+      if (!checkStudyTags()) {
+        tagInput.focus();
+        return;
+      }
       sync();
+      tagInput.disabled = true;
       closePicker(false);
       visual = false;
       panel.hidden = true;
@@ -465,17 +590,25 @@
     const summary = document.createElement("summary");
     summary.textContent = "Writing prompts";
     const ideas = document.createElement("ul");
-    for (const text of ["What do you want to remember?", "What happened?", "What is one thing you want to do next?"]) {
+    const writingPrompts = isStudyNote
+      ? ["What do you notice in this passage?", "What questions do you have?", "How does this passage connect to your life or other passages?"]
+      : ["What do you want to remember?", "What happened?", "What is one thing you want to do next?"];
+    for (const text of writingPrompts) {
       const item = document.createElement("li");
       item.textContent = text;
       ideas.append(item);
     }
     prompts.append(summary, ideas);
-    panel.append(titleLabel, title, bodyLabel, formats, picker, body, prompts, toWiki);
+    panel.append(titleLabel, title);
+    if (isStudyNote) panel.append(tagGroup);
+    panel.append(bodyLabel);
+    if (isStudyNote) panel.append(writingHelp);
+    panel.append(formats, picker, body, prompts, toWiki);
     panel.hidden = true;
     editor.before(panel, toVisual, status);
 
     title.addEventListener("input", sync);
+    tagInput.addEventListener("input", sync);
     body.addEventListener("input", sync);
     body.addEventListener("beforeinput", event => {
       if (event.inputType?.startsWith("format") && event.inputType !== "formatBold") event.preventDefault();
@@ -489,11 +622,20 @@
     document.addEventListener("selectionchange", saveSelection);
     form.addEventListener("submit", event => {
       if (!visual) return;
-      if (event.submitter?.name === "do[save]" && !title.value.trim() && !body.textContent.trim()) {
-        event.preventDefault();
-        status.textContent = "Add a title or write something before saving this note.";
-        body.focus();
-        return;
+      if (event.submitter?.name === "do[save]") {
+        // Explicit validation works even if the core wiki form disables native
+        // validation, and does not trap users who choose Cancel instead.
+        if (!checkStudyTags()) {
+          event.preventDefault();
+          tagInput.focus();
+          return;
+        }
+        if (!title.value.trim() && !body.textContent.trim()) {
+          event.preventDefault();
+          status.textContent = "Add a title or write something before saving this note.";
+          body.focus();
+          return;
+        }
       }
       sync();
     }, true);
@@ -502,7 +644,7 @@
     // DokuWiki can focus its source field during setup. Only redirect initial focus from that field.
     function focusNote() {
       if (visual && (document.activeElement === document.body || document.activeElement === editor)) {
-        body.focus();
+        focusWriting();
       }
     }
     if (document.readyState === "complete") requestAnimationFrame(focusNote);

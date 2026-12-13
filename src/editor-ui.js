@@ -1,6 +1,29 @@
 (function () {
   const writingViewKey = "archivewiki.simple-writing-view";
 
+  function applyPendingPageTitle(editor) {
+    if (!window.location?.search) return;
+    const token = new URLSearchParams(window.location.search).get("aw_title_seed");
+    if (!token) return;
+    const key = "archivewiki.new-page-title";
+    let pending;
+    try {
+      pending = JSON.parse(window.sessionStorage.getItem(key) || "null");
+      if (!pending || pending.token !== token) return;
+      window.sessionStorage.removeItem(key);
+    } catch (_) { return; }
+    if (window.JSINFO?.ACT !== "edit" || pending.id !== window.JSINFO.id || editor.readOnly || editor.value !== "") return;
+    if (document.getElementById("draft__status")?.textContent.trim()) return;
+    const title = pending.title;
+    // DokuWiki's heading renderer treats its content as literal text. Never
+    // accept a multi-line seed or replace a pre-existing/template/draft value.
+    if (typeof title !== "string" || !title || title !== title.trim() || title.length > 120 || /[\u0000-\u001f\u007f\u2028\u2029]/u.test(title)) return;
+    editor.value = "====== " + title + " ======\n\n";
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+    editor.dispatchEvent(new Event("change", { bubbles: true }));
+    editor.setSelectionRange(editor.value.length, editor.value.length);
+  }
+
   function preparePreview(editor, box) {
     if (window.JSINFO?.ACT !== "preview") return;
     const start = box.parentElement.querySelector(":scope > #scroll__here");
@@ -54,6 +77,7 @@
     // Keep screen-reader browse navigation around the standard form controls.
     if (box.getAttribute("role") === "application") box.removeAttribute("role");
     if (editor.readOnly) return;
+    applyPendingPageTitle(editor);
     preparePreview(editor, box);
 
     const advancedTools = box.querySelector(":scope > .toolbar");
@@ -64,14 +88,19 @@
     toggle.type = "button";
     toggle.textContent = "Simple writing view";
     controls.append(toggle);
+    const viewHelp = document.createElement("p");
+    viewHelp.id = "archivewiki-writing-view-help";
+    toggle.setAttribute("aria-describedby", viewHelp.id);
+    controls.append(viewHelp);
 
     const basicTools = document.createElement("div");
     basicTools.id = "archivewiki-basic-writing-tools";
     basicTools.className = "aw-editor-basic-tools";
-    toggle.setAttribute("aria-controls", basicTools.id);
+    advancedTools.id ||= "archivewiki-full-formatting-tools";
+    toggle.setAttribute("aria-controls", basicTools.id + " " + advancedTools.id);
 
     const instructions = document.createElement("p");
-    instructions.textContent = "Write in your own words. Use Preview to see how the page will look.";
+    instructions.textContent = "Write in your own words. Select words before choosing a formatting button, then use Preview to see how the page will look.";
     basicTools.append(instructions);
 
     const formats = [
@@ -112,6 +141,9 @@
       box.toggleAttribute("data-aw-simple-writing", simple);
       advancedTools.hidden = simple;
       basicTools.hidden = !simple;
+      viewHelp.textContent = simple
+        ? "Simple writing view is on. Turn it off to see all formatting tools."
+        : "Simple writing view is off. Turn it on to show only common formatting tools.";
     }
 
     toggle.addEventListener("click", function () {

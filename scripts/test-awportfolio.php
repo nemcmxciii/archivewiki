@@ -1,11 +1,15 @@
 <?php
 
 namespace dokuwiki\Extension {
-    class SyntaxPlugin {}
+    class SyntaxPlugin {
+        public function loadHelper($name) { return $GLOBALS['archivewikiPortfolioTestHelpers'][$name] ?? null; }
+    }
 }
 
 namespace {
     $GLOBALS['archivewikiTestPages'] = [];
+
+    function hsc($text) { return htmlspecialchars((string)$text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
 
     function rawWiki($id)
     {
@@ -65,5 +69,52 @@ WIKI;
         'Residential placeholders'
     );
 
-    echo "Portfolio summaries omit form placeholders and retain entered values.\n";
+    // The real pagelist helper supplies table contents and sorting. This fixture
+    // checks the custom plugin's semantic wrapper and meaningful empty state.
+    $tag = new class {
+        public $pages = [['id' => 'credential:complete']];
+        public function getTopic($namespace, $sort, $tag) { return $this->pages; }
+    };
+    $pagelist = new class {
+        public $headers = [];
+        public $pages = [];
+        public function setFlags($flags) { if (!in_array('header', $flags)) throw new \RuntimeException('Missing table header flag.'); }
+        public function setHeader($headers) { $this->headers = $headers; }
+        public function startList($class) { $this->pages = []; }
+        public function addPage($page) { $this->pages[] = $page; }
+        public function finishList() {
+            $html = '<div class="table"><table class="inline plgn__pglist aw-dos-portfolio-records"><tr>';
+            foreach ($this->headers as $class => $text) $html .= '<th class="' . $class . '">' . hsc($text) . '</th>';
+            $html .= '</tr>';
+            foreach ($this->pages as $page) {
+                $html .= '<tr><td class="page"><a href="?id=' . hsc($page['id']) . '">Safety Certificate</a></td>' .
+                    '<td class="date">2026-12-12</td><td class="desc">' . hsc($page['desc']) . '</td></tr>';
+            }
+            return $html . '</table></div>';
+        }
+    };
+    $GLOBALS['archivewikiPortfolioTestHelpers'] = ['tag' => $tag, 'pagelist' => $pagelist];
+    $renderer = new class { public $info = []; public $doc = ''; };
+    if (!$plugin->render('xhtml', $renderer, 'credential')) throw new \RuntimeException('Could not render a credential table.');
+    $required = [
+        '<caption>Credential records</caption>',
+        '<th scope="col" class="page">Credential</th>',
+        '<th scope="col" class="date">Wiki page date</th>',
+        '<th scope="col" class="desc">Credential and renewal details</th>',
+        '<th scope="row" class="page"><a',
+        'Safety Certificate</a></th>',
+        'Credential/program: Safety Certificate',
+    ];
+    foreach ($required as $markup) {
+        if (!str_contains($renderer->doc, $markup)) throw new \RuntimeException('Missing accessible portfolio table markup: ' . $markup);
+    }
+    if (($renderer->info['cache'] ?? null) !== false) throw new \RuntimeException('Portfolio records must not use a cached list.');
+    $tag->pages = [];
+    $renderer = new class { public $info = []; public $doc = ''; };
+    $plugin->render('xhtml', $renderer, 'residential');
+    if (!str_contains($renderer->doc, 'No residential history records yet.') || ($renderer->info['cache'] ?? null) !== false) {
+        throw new \RuntimeException('The empty portfolio list must explain its state and remain uncached.');
+    }
+
+    echo "Portfolio summaries retain entered values, with labeled tables and explicit empty states.\n";
 }

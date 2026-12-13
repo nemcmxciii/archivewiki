@@ -112,6 +112,10 @@ function openChapter({ url = 'http://localhost/doku.php?id=bible:john:3', remote
     };
   }
   const page = chapter(['15', '16', '17–18', '20']);
+  const chapterText = element('section');
+  chapterText.id = 'aw-bible-text';
+  const translationNotes = element('section');
+  translationNotes.id = 'aw-bible-translation-notes';
   const document = {
     readyState: 'complete',
     head: element('head'),
@@ -132,21 +136,36 @@ function openChapter({ url = 'http://localhost/doku.php?id=bible:john:3', remote
     replaceState(_, __, next) { location.href = next; },
   };
   vm.runInNewContext(`${references}\n${study}`, {
-    window: { addEventListener: (name, callback) => { events[name] = callback; } },
+    window: {
+      addEventListener: (name, callback) => { events[name] = callback; },
+      archivewikiBibleReading: () => chapterText,
+      archivewikiBibleTranslationNotes: () => translationNotes,
+    },
     document, location, history, URL, URLSearchParams, AbortController,
-    setTimeout, clearTimeout,
+    setTimeout, clearTimeout, requestAnimationFrame: callback => callback(),
     fetch: remote,
   });
   const find = predicate => nodes.find(node => !node.removed && predicate(node));
   const input = find(node => node.id === 'aw-bible-passage');
   return {
-    location, input,
+    location, input, chapterText, translationNotes,
+    submitLabel: () => find(node => node.tagName === 'button').textContent,
+    headerStudy: () => find(node => node.tagName === 'a' && node.className !== 'aw-bible-inline-study' && node.textContent.startsWith('Study John')),
     selection: () => find(node => node.className === 'aw-bible-selection'),
     marker: label => find(node => node.tagName === 'STRONG' && node.textContent === label),
     status: () => find(node => node.id === 'aw-bible-passage-status').textContent,
     focus: () => focused,
     help: () => find(node => node.id === 'aw-bible-passage-help').textContent,
     jump(hash) { location.hash = hash; events.hashchange(); },
+    activateSection(label, modifiers = {}) {
+      const anchor = find(node => node.tagName === 'a' && node.textContent === label);
+      if (!modifiers.metaKey && !modifiers.ctrlKey && !modifiers.defaultPrevented &&
+          !modifiers.shiftKey && !modifiers.altKey) {
+        location.hash = anchor.href;
+        events.hashchange();
+      }
+      anchor.listeners.click({ button: 0, ...modifiers });
+    },
     traverse(url) { location.href = url; events.popstate(); },
     type(value) { input.value = value; input.listeners.input(); },
     submit() { return find(node => node.tagName === 'form').listeners.submit({ preventDefault() {} }); },
@@ -162,7 +181,11 @@ test('selection gives focus to the full passage label and survives an anchored r
   assert.equal(reader.marker('16').preceding, selected);
   assert.equal(selected.attrs['aria-labelledby'], selected.children[0].id);
   assert.equal(selected.children[0].textContent, 'Selected passage John 3:16–18');
-  assert.equal(selected.children[1].textContent, 'Study John 3:16–18');
+  assert.equal(selected.tabIndex, -1);
+  assert.equal(selected.children[1].tagName, 'a');
+  assert.equal(selected.children[1].textContent, 'Write a study note for John 3:16–18');
+  assert.equal(reader.headerStudy().textContent, 'Study John 3:16–18');
+  assert.equal(selected.children[1].href, reader.headerStudy().href);
   assert.equal(selected.children[1].attrs['aria-label'], undefined);
   assert.match(selected.children[1].href, /passage_john_c3_v16_18/);
   assert.equal(reader.location.hash, '#verse_16_18');
@@ -176,7 +199,7 @@ test('selection gives focus to the full passage label and survives an anchored r
     const reopened = openChapter({ url: reader.location.href });
     assert.equal(reopened.location.hash, target);
     assert.equal(reopened.input.value, 'John 3:16–18');
-    assert.equal(reopened.selection().children[1].textContent, 'Study John 3:16–18');
+    assert.equal(reopened.selection().children[1].textContent, 'Write a study note for John 3:16–18');
     assert.equal(reopened.focus(), undefined);
   }
 });
@@ -241,4 +264,24 @@ test('typing again or following a section link cancels pending navigation', asyn
   await nextCheck;
   assert.equal(reader.location.hash, '#aw-bible-text');
   assert.equal(reader.status(), '');
+});
+
+test('chapter and translation-note links explicitly move focus without losing a selected passage', async () => {
+  const reader = openChapter();
+  assert.equal(reader.submitLabel(), 'Open passage');
+  reader.type('16–18');
+  await reader.submit();
+  const selected = reader.selection();
+  reader.activateSection('Chapter text', { metaKey: true });
+  assert.equal(reader.focus(), selected);
+  reader.activateSection('Chapter text');
+  assert.equal(reader.focus(), reader.chapterText);
+  assert.equal(reader.location.hash, '#aw-bible-text');
+  assert.equal(reader.selection(), selected);
+  assert.equal(reader.location.searchParams.get('aw-passage'), '16_18');
+  reader.activateSection('Translation notes');
+  assert.equal(reader.focus(), reader.translationNotes);
+  assert.equal(reader.location.hash, '#aw-bible-translation-notes');
+  assert.equal(reader.selection(), selected);
+  assert.equal(reader.location.searchParams.get('aw-passage'), '16_18');
 });

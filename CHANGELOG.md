@@ -3,6 +3,21 @@
 All notable changes to versioned ArchiveWiki releases are documented here. Versions follow [Semantic Versioning](https://semver.org/).
 The project is in active 0.x development; the initial entries summarize earlier untagged development builds.
 
+## [0.4.0] — 2026-12-12
+
+### Accessibility and usability
+
+- Visual editing for standard WEB Study Bible notes, including guided writing areas, passage links, and topic tags; advanced wiki markup remains available in the wiki editor.
+- Clearer keyboard and speech-navigation targets for study passages, section edits, and file activity; focus stays on a useful control when a file activity is dismissed.
+- More descriptive genealogy person and family-group controls, keyboard-friendly person suggestions, and accessible portfolio summary tables.
+- Clearer editing, search, and setup guidance to support users with cognitive and learning disabilities and people new to wiki software.
+- Added regression coverage and an accessibility test guide for keyboard, screen-reader, speech-navigation, and enlarged-text checks.
+
+### Compatibility
+
+- Existing stock Genealogy and Portfolio plugins upgrade automatically; locally customized plugin files are left intact.
+- No genealogy charts have been reintroduced. Your saved wiki pages and backup format are unchanged.
+
 ## [0.3.0] — 2026-12-12
 
 ### Added
@@ -42,3 +57,4 @@ First versioned macOS application release.
 
 [0.2.0]: https://github.com/nemcmxciii/archivewiki/releases/tag/v0.2.0
 [0.3.0]: https://github.com/nemcmxciii/archivewiki/releases/tag/v0.3.0
+[0.4.0]: https://github.com/nemcmxciii/archivewiki/releases/tag/v0.4.0

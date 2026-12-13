@@ -47,7 +47,7 @@ class syntax_plugin_awgenealogy_familygroup extends SyntaxPlugin
                 return true;
             }
             $renderer->doc .= $h->genealogyNavHtml('families') .
-                '<div class="awg-family-directory"><label><span>Find a Family Group Sheet</span>' .
+                '<div class="awg-family-directory"><label><span>Find a Family Group Sheet by name, date, or place</span>' .
                 '<input type="search" class="awg-family-search" placeholder="Search names, dates, or places" autocomplete="off" /></label>' .
                 '<p class="awg-family-count" role="status">' . count($families) . (count($families) === 1 ? ' Family Group Sheet' : ' Family Group Sheets') . '</p><ul>';
             foreach ($families as $id => $title) {
@@ -95,6 +95,7 @@ class syntax_plugin_awgenealogy_familygroup extends SyntaxPlugin
         }
         global $INPUT;
         $prefillPerson = $isNew && isset($INPUT->get) ? $INPUT->get->str('person') : '';
+        $renderer->info['cache'] = false;
         $renderer->doc .= $h->familyFormHtml($ID, $isNew, $prefillPerson);
         return true;
     }

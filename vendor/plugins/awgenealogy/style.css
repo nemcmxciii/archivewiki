@@ -32,7 +32,7 @@
 .awg-directory { max-width: 56em; margin: 1em 0 1.5em; }
 .awg-directory-search { display: block; max-width: 34em; }
 .awg-directory-count { margin: .35em 0; color: __text_alt__; font-size: .9em; }
-.awg-people-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(15em, 1fr)); gap: .5em; margin: .6em 0; padding: 0; list-style: none; }
+.awg-people-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15em), 1fr)); gap: .5em; margin: .6em 0; padding: 0; list-style: none; }
 .awg-person-row { display: flex; flex-direction: column; min-width: 0; padding: .65em .8em; border: 1px solid __border__; border-left: 3px solid __theme_color__; border-radius: .4em; background: __background__; }
 .awg-person-row a { font-weight: 600; overflow-wrap: anywhere; }
 .awg-person-row span, .awg-person-row small { color: __text_alt__; }
@@ -40,7 +40,7 @@
 .awg-family-editor { max-width: 62em; margin: .8em 0 1.5em; }
 .awg-family-intro { max-width: 50em; margin: .4em 0 1em; color: __text_alt__; }
 .awg-family-title { max-width: 36em; margin-bottom: .8em; }
-.awg-family-parents { display: grid; grid-template-columns: repeat(auto-fit, minmax(18em, 1fr)); align-items: start; gap: .8em; }
+.awg-family-parents { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18em), 1fr)); align-items: start; gap: .8em; }
 .awg-family-member, .awg-family-marriage, .awg-family-children, .awg-family-sources { margin: .8em 0; padding: .85em; border: 1px solid __border__; border-radius: .55em; background: __background_alt__; }
 .awg-family-member legend, .awg-family-marriage legend, .awg-family-children legend, .awg-family-sources legend { padding: 0 .35em; font-weight: 650; }
 .awg-family-hint { max-width: 56em; margin: .25em .2em .6em; color: __text_alt__; font-size: .88em; }
@@ -61,7 +61,7 @@
 .awg-person-citations dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25em .75em; margin: .4em 0 0; }
 .awg-person-citations dt { color: __text_neu__; }
 .awg-person-citations dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
-.awg-child-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(19em, 1fr)); gap: .7em; }
+.awg-child-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19em), 1fr)); gap: .7em; }
 .awg-child-row { min-width: 0; padding: .75em; border: 1px solid __border__; border-radius: .45em; background: __background__; }
 .awg-person-lookup, .awg-person-control { position: relative; min-width: 0; }
 .awg-person-lookup { margin: .2em 0 .45em; }
@@ -72,7 +72,7 @@
 .awg-person-suggestions { position: absolute; z-index: 20; top: calc(100% + .15em); right: 0; left: 0; max-height: 18em; overflow-y: auto; margin: 0; padding: .3em; border: 1px solid __border__; border-radius: .45em; background: __background__; box-shadow: 0 .35em .9em rgba(0, 0, 0, .16); }
 .awg-person-suggestions[hidden] { display: none; }
 .awg-person-option { display: block; width: 100%; min-height: 2.25em; padding: .45em .6em; border: 0; border-radius: .3em; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.awg-person-option:hover, .awg-person-option:focus { background: __background_alt__; outline: 2px solid __theme_color__; outline-offset: -2px; }
+.awg-person-option:hover, .awg-person-option:focus, .awg-person-option.awg-person-active { background: __background_alt__; outline: 2px solid __theme_color__; outline-offset: -2px; font-weight: 650; }
 .awg-person-no-match { padding: .45em .6em; color: __text_alt__; }
 .awg-person-message { min-height: 1.25em; margin: .2em 0 .35em; color: __text_alt__; font-size: .84em; }
 .awg-person-clear { margin: 0 0 .4em; }
@@ -85,13 +85,13 @@
 .awg-family-directory { max-width: 56em; }
 .awg-family-directory > label { display: block; max-width: 34em; }
 .awg-family-directory .awg-family-count { color: __text_alt__; font-size: .9em; }
-.awg-family-directory ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(16em, 1fr)); gap: .5em; margin: .6em 0; padding: 0; list-style: none; }
+.awg-family-directory ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16em), 1fr)); gap: .5em; margin: .6em 0; padding: 0; list-style: none; }
 .awg-family-directory li { display: flex; flex-direction: column; padding: .65em .8em; border: 1px solid __border__; border-left: 3px solid __theme_color__; border-radius: .4em; background: __background__; }
 .awg-family-directory li a { font-weight: 650; }
 .awg-family-directory li span { color: __text_alt__; font-size: .9em; }
 .awg-family-directory li .awg-family-union { color: __text_alt__; }
 .awg-recent-records { max-width: 56em; margin: .8em 0 1.2em; }
-.awg-recent-records ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(15em, 1fr)); gap: .45em; margin: .45em 0; padding: 0; list-style: none; }
+.awg-recent-records ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15em), 1fr)); gap: .45em; margin: .45em 0; padding: 0; list-style: none; }
 .awg-recent-records li { display: flex; flex-direction: column; min-width: 0; padding: .55em .7em; border: 1px solid __border__; border-left: 3px solid __theme_color__; border-radius: .4em; background: __background_alt__; }
 .awg-recent-records a { font-weight: 600; overflow-wrap: anywhere; }
 .awg-recent-records time { color: __text_alt__; font-size: .85em; }
@@ -188,3 +188,15 @@ fieldset.awg-has-error { border-color: __missing__; }
     .awg-desc-families, .awg-desc-children { margin-left: .25em; padding-left: .7em; }
     .awg-desc-family-meta { align-items: flex-start; flex-direction: column; }
 }
+
+/* Accessible Family Group and person workflows: preserve a visible focus target
+ * on the textbox, buttons, linked-record controls, and failure messages. */
+.awg-family-editor [hidden], .awg-newperson [hidden], .awg-directory [hidden], .awg-family-directory [hidden] { display: none !important; }
+.awg-family-editor :focus-visible, .awg-newperson :focus-visible, .awg-directory :focus-visible, .awg-family-directory :focus-visible { outline: 2px solid __theme_color__; outline-offset: 2px; }
+.awg-person-profile-update { display: block; margin: .45em 0; }
+.awg-person-profile-update input { margin-right: .35em; }
+.awg-child-row legend { padding: 0 .25em; font-weight: 650; }
+.awg-child-status { margin: .45em 0; }
+.awg-family-result:focus, .awg-newperson-result:focus { outline: 2px solid __theme_color__; outline-offset: 2px; }
+.awg-family-form button[aria-disabled="true"], .awg-newperson button[aria-disabled="true"] { cursor: wait; opacity: .75; }
+.awg-family-form input[aria-invalid="true"], .awg-newperson input[aria-invalid="true"] { border-width: 2px; border-color: __missing__; }

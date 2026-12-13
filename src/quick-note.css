@@ -3,7 +3,8 @@
   display: none;
 }
 
-.dokuwiki #aw-quick-note-title {
+.dokuwiki #aw-quick-note-title,
+.dokuwiki #aw-study-note-tags {
   box-sizing: border-box;
   display: block;
   margin-block: .25rem .75rem;
@@ -88,3 +89,9 @@
 }
 
 .dokuwiki .aw-quick-note-feedback:empty { margin: 0; }
+
+.dokuwiki #aw-study-note-tags-help,
+.dokuwiki #aw-study-note-tags-error,
+.dokuwiki #aw-study-note-writing-help { margin-block: .25rem .5rem; }
+.dokuwiki #aw-study-note-tags-error:empty { margin: 0; }
+.dokuwiki #aw-study-note-tags[aria-invalid="true"] { border-color: var(--aw-terminal-focus); }
