@@ -71,10 +71,140 @@ function addArchiveSearchLabel(input, text, id) {
   input.before(label);
 }
 
+function labelArchiveTextSubmit(submit) {
+  if (!submit) return;
+  submit.textContent = "Search page text";
+  submit.removeAttribute("title");
+  submit.removeAttribute("aria-label");
+  submit.removeAttribute("aria-labelledby");
+}
+
+function archiveSearchFilterLabel(value) {
+  const names = new Map([
+    ["Exact match", "Word matching: Exact match"],
+    ["Starts with", "Word matching: Starts with"],
+    ["Ends with", "Word matching: Ends with"],
+    ["Contains", "Word matching: Contains"],
+    ["Custom", "Word matching: Custom"],
+    ["Any namespace", "Archive section: Any section"],
+    ["Any time", "Date: Any time"],
+    ["Past week", "Date: Past week"],
+    ["Past month", "Date: Past month"],
+    ["Past year", "Date: Past year"],
+    ["Sort by hits", "Sort: Number of matches"],
+    ["Sort by last modified", "Sort: Last modified"]
+  ]);
+  return value.startsWith("@")
+    ? "Archive section: " + value.slice(1).split(":").join(" / ")
+    : names.get(value) || value;
+}
+
+function archiveSearchFilterOption(value) {
+  return new Map([
+    ["Any namespace", "Any section"],
+    ["Sort by hits", "Number of matches"],
+    ["Sort by last modified", "Last modified"]
+  ]).get(value) || value;
+}
+
+function enhanceArchiveSearchFilters(form) {
+  const tools = form.querySelector(".advancedOptions");
+  if (!tools) return;
+  for (const toggle of Array.from(tools.children)) {
+    if (!toggle.classList.contains("toggle")) continue;
+    const children = Array.from(toggle.children);
+    const current = children.find(child => child.classList.contains("current"));
+    const list = children.find(child => child.tagName.toLowerCase() === "ul");
+    if (!current || !list) continue;
+
+    // DokuWiki's original div.current only listens for pointer clicks and its
+    // absolute-positioned choice list can cover adjacent controls at high zoom.
+    // Retain the server-generated filter URLs but use native disclosures.
+    const details = document.createElement("details");
+    details.className = "aw-search-filter";
+    const summary = document.createElement("summary");
+    summary.textContent = archiveSearchFilterLabel(current.textContent.trim());
+    summary.tabIndex = 0;
+    list.removeAttribute("aria-expanded");
+    list.setAttribute("role", "list");
+    for (const choice of Array.from(list.children)) {
+      const link = choice.querySelector("a");
+      const label = link || choice;
+      const oldText = label.textContent.trim();
+      const newText = archiveSearchFilterOption(oldText);
+      if (newText !== oldText) label.textContent = newText;
+      if (choice.classList.contains("active")) {
+        choice.setAttribute("aria-current", "true");
+        choice.append(document.createTextNode(" (current)"));
+      }
+    }
+    details.append(summary, list);
+    toggle.replaceWith(details);
+    details.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || !details.open || event.isComposing ||
+          event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      details.open = false;
+      summary.focus();
+    });
+  }
+}
+
+function enhanceArchiveSearchResults() {
+  const query = document.querySelector('#dokuwiki__content form.search-results-form input[name="q"]');
+  addArchiveSearchLabel(query, "Search within pages", "aw-archive-page-text-query");
+  if (query?.form) {
+    labelArchiveTextSubmit(query.form.querySelector('button[type="submit"]'));
+    enhanceArchiveSearchFilters(query.form);
+  }
+  const titleHeading = document.querySelector("#dokuwiki__content .search_quickresult h2");
+  const textHeading = document.querySelector("#dokuwiki__content .search_fulltextresult h2");
+  if (titleHeading) titleHeading.textContent = "Matching page titles";
+  if (textHeading) textHeading.textContent = "Matching page text";
+  const empty = document.querySelector("#dokuwiki__content .nothing");
+  if (empty) {
+    empty.textContent = !query?.value.trim()
+      ? "Enter a few words to find them within your archive pages."
+      : titleHeading
+        ? "No matching page text. You can still open the matching page titles above, or try different words."
+        : "No matching page text. Try fewer words or a different phrase.";
+  }
+  const style = document.createElement("style");
+  style.textContent = `
+    #dokuwiki__content .search-results-form .aw-archive-search-label { display: block; }
+    #dokuwiki__content .search-results-form fieldset {
+      box-sizing: border-box; min-inline-size: 0; max-inline-size: 100%;
+    }
+    #dokuwiki__content .search-results-form input[name="q"] {
+      box-sizing: border-box; width: min(100%, 28rem); max-width: 100%;
+    }
+    #dokuwiki__content .search-results-form button { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
+    #dokuwiki__content .search-results-form button.toggleAssistant {
+      float: none; display: block; margin-inline: 0; margin-block-end: .35rem;
+    }
+    #dokuwiki__content .aw-search-filter { margin: .35rem 0; overflow-wrap: anywhere; }
+    #dokuwiki__content .aw-search-filter summary {
+      min-block-size: 2rem; padding: .35rem .5rem;
+      color: var(--aw-terminal-text, #b2edac); cursor: pointer;
+      border: 1px solid var(--aw-terminal-line, #58955c);
+      background: var(--aw-terminal-surface, #17281b);
+    }
+    #dokuwiki__content .aw-search-filter summary:focus-visible,
+    #dokuwiki__content .aw-search-filter a:focus-visible {
+      outline: 2px solid var(--aw-terminal-focus, #cef7c8); outline-offset: 2px;
+    }
+    #dokuwiki__content .aw-search-filter ul { margin-block: .35rem .65rem; overflow-wrap: anywhere; }
+    #dokuwiki__content .aw-search-filter li[aria-current] { font-weight: 700; }
+    #dokuwiki__content .search_quickhits li {
+      float: none; width: auto; margin: .25rem 1.3rem; overflow-wrap: anywhere;
+    }
+  `;
+  document.head.append(style);
+}
+
 function labelArchiveSearch() {
   if (window.JSINFO?.ACT === "search") {
-    const query = document.querySelector('#dokuwiki__content form.search-results-form input[name="q"]');
-    addArchiveSearchLabel(query, "Search within pages", "aw-archive-page-text-query");
+    enhanceArchiveSearchResults();
     labelArchiveSearchResults();
   }
   const input = document.getElementById("qsearch__in");
@@ -83,12 +213,7 @@ function labelArchiveSearch() {
   const form = input.form;
   const fallback = document.getElementById("qsearch__out");
   const submit = form.querySelector('button[type="submit"]');
-  if (submit) {
-    submit.textContent = "Search page text";
-    submit.removeAttribute("title");
-    submit.removeAttribute("aria-label");
-    submit.removeAttribute("aria-labelledby");
-  }
+  labelArchiveTextSubmit(submit);
   if (!fallback || !form.contains(fallback)) return;
 
   const style = document.createElement("style");
@@ -105,7 +230,8 @@ function labelArchiveSearch() {
       flex: 1 1 13rem;
       min-inline-size: 0;
     }
-    #dw__search.aw-title-search button[type="submit"] {
+    #dw__search.aw-title-search button[type="submit"],
+    #dw__search.aw-title-search #aw-archive-search-titles {
       inline-size: auto;
       block-size: auto;
       min-block-size: 2rem;
@@ -117,7 +243,6 @@ function labelArchiveSearch() {
       white-space: normal;
       overflow-wrap: anywhere;
     }
-    .search-results-form .aw-archive-search-label { display: block; }
     .aw-archive-search-help { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
     .aw-archive-search-status { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
     .aw-archive-search-status:empty { position: absolute; }
@@ -166,22 +291,29 @@ function labelArchiveSearch() {
   const help = document.createElement("p");
   help.className = "aw-archive-search-help";
   help.id = "aw-archive-search-help";
-  help.textContent = "Type a title for suggestions, or choose Search page text to search inside pages.";
+  help.textContent = "Type a title for suggestions. Choose Find page titles to show them again, or Search page text (Enter) to search inside pages.";
+  const titleButton = document.createElement("button");
+  titleButton.id = "aw-archive-search-titles";
+  titleButton.type = "button";
+  titleButton.textContent = "Find page titles";
+  titleButton.setAttribute("aria-controls", results.id);
   input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), help.id].filter(Boolean).join(" "));
   input.setAttribute("aria-controls", results.id);
   input.autocomplete = "off";
   // The core widget looks up the old popup by ID when DokuWiki initializes.
-  fallback.replaceWith(help, status, results);
+  fallback.replaceWith(titleButton, help, status, results);
 
   let timer;
   let lookup;
   let composing = false;
+  let focusFirstOnMatch = false;
 
   function dismiss() {
     clearTimeout(timer);
     timer = null;
     lookup?.abort();
     lookup = null;
+    focusFirstOnMatch = false;
     results.hidden = true;
     list.replaceChildren();
     status.textContent = "";
@@ -196,6 +328,7 @@ function labelArchiveSearch() {
       if (lookup !== request) return;
       request.abort();
       lookup = null;
+      focusFirstOnMatch = false;
       status.textContent = "Title matches could not be loaded. Use Search page text to search within pages.";
     }, 8000);
     try {
@@ -206,6 +339,7 @@ function labelArchiveSearch() {
       if (!response.ok) throw new Error("The title search did not complete.");
       const matches = await response.json();
       if (lookup !== request || input.value.trim() !== query) return;
+      if (!Array.isArray(matches)) throw new Error("The title search returned unreadable results.");
       for (const [id, title] of distinguishArchiveTitles(matches)) {
         const item = document.createElement("li");
         const link = document.createElement("a");
@@ -216,14 +350,22 @@ function labelArchiveSearch() {
       }
       const count = list.childElementCount;
       results.hidden = count === 0;
-      status.textContent = count
+      status.textContent = count >= 50
+        ? "Showing the first 50 matching page titles. Add more of the title to narrow the results. Use Tab or Down Arrow to browse. Escape closes the list."
+        : count
         ? count + (count === 1 ? " matching page title." : " matching page titles.") + " Use Tab or Down Arrow to browse. Escape closes the list."
         : "No matching page titles. Use Search page text to search within pages.";
+      if (focusFirstOnMatch && (document.activeElement === input || document.activeElement === titleButton)) {
+        list.querySelector("a")?.focus();
+      }
     } catch (_) {
       if (lookup === request) status.textContent = "Title matches could not be loaded. Use Search page text to search within pages.";
     } finally {
       clearTimeout(timeout);
-      if (lookup === request) lookup = null;
+      if (lookup === request) {
+        lookup = null;
+        focusFirstOnMatch = false;
+      }
     }
   }
 
@@ -232,6 +374,32 @@ function labelArchiveSearch() {
     const query = input.value.trim();
     if (!composing && query) timer = setTimeout(() => showMatches(query), 250);
   }
+
+  function findTitles() {
+    if (composing) return;
+    const query = input.value.trim();
+    if (!query) {
+      status.textContent = "Enter some words from a page title first.";
+      input.focus();
+      return;
+    }
+    if (!results.hidden) {
+      list.querySelector("a")?.focus();
+      return;
+    }
+    focusFirstOnMatch = true;
+    // A committed query may already be scheduled or in flight. In that case
+    // reuse it instead of issuing another lookup; move focus only on request.
+    if (!lookup) {
+      clearTimeout(timer);
+      showMatches(query);
+    }
+  }
+
+  titleButton.addEventListener("click", () => {
+    titleButton.focus();
+    findTitles();
+  });
 
   input.addEventListener("input", event => {
     if (!event.isComposing) queueMatches();
@@ -254,16 +422,22 @@ function labelArchiveSearch() {
   form.addEventListener("submit", dismiss);
   form.addEventListener("keydown", event => {
     if (event.isComposing || composing || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
-    if (event.key === "Escape" && (!results.hidden || timer || lookup)) {
+    if (event.key === "Escape" && (!results.hidden || timer || lookup || status.textContent)) {
       event.preventDefault();
       input.focus();
       dismiss();
       return;
     }
+    if (event.key === "ArrowDown" && results.hidden && input.value.trim() &&
+        (event.target === input || event.target === titleButton)) {
+      event.preventDefault();
+      findTitles();
+      return;
+    }
     if (results.hidden || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
     const links = Array.from(list.querySelectorAll("a"));
     const current = links.indexOf(event.target);
-    if (event.target !== input && current === -1) return;
+    if (event.target !== input && event.target !== titleButton && current === -1) return;
     if (event.key === "ArrowUp" && current === -1) return;
     const position = event.key === "ArrowDown" ? current + 1 : current - 1;
     const next = position === -1 ? input : links[position];

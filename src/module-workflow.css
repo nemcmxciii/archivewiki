@@ -1,0 +1,26 @@
+/* Contextual return links use the existing terminal palette at every reading size. */
+#dokuwiki__content .page .aw-module-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem .85rem;
+  align-items: center;
+  margin-block: .65rem .9rem;
+  padding: .3rem .65rem;
+  border: 1px solid var(--aw-terminal-line);
+  background: var(--aw-terminal-surface);
+}
+#dokuwiki__content .page .aw-module-navigation a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+#dokuwiki__content .page .aw-module-navigation a:focus-visible {
+  outline: 2px solid var(--aw-terminal-focus);
+  outline-offset: 2px;
+}
+@media print {
+  #dokuwiki__content .page .aw-module-navigation { display: none; }
+}

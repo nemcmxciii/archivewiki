@@ -214,7 +214,7 @@ test('preview focuses its heading and provides a direct return to the editor', (
     target.scrollIntoView = () => {};
   }
   vm.runInNewContext(editorUi, {
-    window: { JSINFO: { ACT: 'preview' } }, document, requestAnimationFrame: callback => callback(),
+    window: { JSINFO: { ACT: 'preview' } }, document, setTimeout: callback => callback(),
   });
   assert.equal(heading.tabIndex, -1);
   const button = created.find(node => node.tag === 'button');
@@ -222,6 +222,40 @@ test('preview focuses its heading and provides a direct return to the editor', (
   assert.deepEqual(order, ['preview']);
   button.click();
   assert.deepEqual(order, ['preview', 'editor']);
+});
+
+test('preview returns focus to the active visual editor, not its hidden source field', () => {
+  const code = editorUi.slice(editorUi.indexOf('function preparePreview('), editorUi.indexOf('function installEditorUi('));
+  for (const visual of [true, false]) {
+    const focused = [];
+    const heading = { matches: () => true, focus() { focused.push('preview'); }, scrollIntoView() {} };
+    const editor = { id: 'wiki__text', focus() { focused.push('wiki'); }, scrollIntoView() {} };
+    const body = { id: 'aw-quick-note-body' };
+    let resume;
+    const preview = { before() {} };
+    const box = { parentElement: {
+      querySelector: selector => selector === ':scope > #scroll__here' ? { nextElementSibling: heading } : preview,
+    } };
+    const document = {
+      readyState: 'complete', activeElement: editor,
+      getElementById: id => id === body.id ? body : null,
+      createElement(tag) {
+        const node = { attrs: {}, append() {}, setAttribute(name, value) { this.attrs[name] = value; },
+          addEventListener(name, listener) { this[name] = listener; } };
+        if (tag === 'button') resume = node;
+        return node;
+      },
+    };
+    vm.runInNewContext(code + '\npreparePreview(editor, box);', {
+      window: { JSINFO: { ACT: 'preview' }, archivewikiFocusVisualEditor() {
+        if (visual) focused.push('visual');
+        return visual;
+      } }, editor, box, document, setTimeout: callback => callback(),
+    });
+    assert.equal(resume.attrs['aria-controls'], 'wiki__text aw-quick-note-body');
+    resume.click();
+    assert.deepEqual(focused, ['preview', visual ? 'visual' : 'wiki']);
+  }
 });
 
 test('new-page title seed applies once to a blank matching editor and preserves exact title', () => {
