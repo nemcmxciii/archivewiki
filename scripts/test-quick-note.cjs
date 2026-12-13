@@ -6,8 +6,8 @@ const vm = require('node:vm');
 
 const script = readFileSync(path.join(__dirname, '../src/quick-note.js'), 'utf8');
 const install = '  if (document.readyState === "loading")';
-const model = script.slice(0, script.lastIndexOf(install)) + '  return { formatNote, readNote, readBody, noteEditingContext, normalizeStudyTags, showBody };\n})();';
-const { formatNote, readNote, readBody, noteEditingContext, normalizeStudyTags, showBody } = vm.runInNewContext(model, {
+const model = script.slice(0, script.lastIndexOf(install)) + '  return { formatNote, readNote, readBody, noteEditingContext, normalizeStudyTags, showBody, linkPages };\n})();';
+const { formatNote, readNote, readBody, noteEditingContext, normalizeStudyTags, showBody, linkPages } = vm.runInNewContext(model, {
   Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
   document: { createElement: tag => domElement(tag) },
 });
@@ -144,6 +144,8 @@ test('study topic tags validate safe names, preserve position and leave advanced
   assert.equal(normalizeStudyTags(''), '');
   assert.equal(normalizeStudyTags('faith}} {{other>bad'), null);
   assert.equal(normalizeStudyTags('one,two'), null);
+  assert.equal(normalizeStudyTags('___'), null);
+  assert.throws(() => studySource({ ...studyNote(studyTemplate), studyTags: 'faith}} {{malicious>text' }), /Invalid study tags/);
   assert.equal(studyNote(studyTemplate.replace('{{tag>bible-study}}', '{{tag>bible-study faith_hope}}')).studyTags, 'faith_hope');
   assert.equal(studyNote(studyTemplate.replace('{{tag>bible-study}}', '{{tag>bible-study other}}}')), null);
   assert.equal(studyNote(studyTemplate + '\n{{another_plugin>opaque}}\n'), null);
@@ -168,4 +170,31 @@ test('empty study headings create writable paragraphs without changing the untou
   const edited = studySource({ ...recovered, blocks: readBody(body) });
   assert.match(edited, /===== Observations =====\n\nAn observation from a keyboard\./);
   assert.match(edited, /\{\{tag>bible-study\}\}/);
+});
+
+test('title serialization preserves literal punctuation but never creates multiple lines or stores control characters', () => {
+  const title = 'A = comparison [[literal brackets]] & <text>';
+  const source = write({ title, blocks: [], tagged: false });
+  assert.equal(source, '====== ' + title + ' ======\n');
+  assert.equal(read(source).title, title);
+  for (const invalidTitle of ['first\nsecond', 'first\tsecond', 'first\u0000second', 'first\u2028second', 'first\u0085second']) {
+    assert.throws(() => write({ title: invalidTitle, blocks: [], tagged: false }), /one line/);
+  }
+  assert.equal(read('====== first\u2028second ======\n'), null);
+});
+
+test('page-picker results have unique visible names for case and Unicode-equivalent titles', () => {
+  const matches = linkPages([
+    { id: 'a:notes', title: 'Résumé' },
+    { id: 'b:notes', title: 'RE\u0301SUME\u0301' },
+    { id: 'a:notes', title: 'Résumé' },
+    { id: 'current:note', title: 'Current' },
+    { id: 'https://example.com', title: 'Not a wiki page' },
+    { id: 'c:guide', title: 'Unique guide' },
+  ], 'current:note');
+  assert.deepEqual(Array.from(matches, page => [page.id, page.label]), [
+    ['a:notes', 'Résumé — a / notes'],
+    ['b:notes', 'RE\u0301SUME\u0301 — b / notes'],
+    ['c:guide', 'Unique guide'],
+  ]);
 });

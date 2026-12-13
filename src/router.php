@@ -5,7 +5,48 @@
 // is the sole unauthenticated exception, so it can be opened from the user's mail app in a browser.
 $host = strtolower(preg_replace('/:\d+$/', '', $_SERVER['HTTP_HOST'] ?? ''));
 $uri  = $_SERVER['REQUEST_URI'] ?? '/';
-$path = rawurldecode(parse_url($uri, PHP_URL_PATH) ?: '/');
+$parsedPath = parse_url($uri, PHP_URL_PATH);
+$path = is_string($parsedPath) ? rawurldecode($parsedPath) : '';
+
+function archivewiki_private_path($relative)
+{
+    // Most Mac volumes are case insensitive. A URL with another spelling
+    // must not bypass the protected-root or hidden-file policy.
+    return preg_match('#^/(?:data|conf|bin|inc|vendor)(?:/|$)#i', $relative) === 1
+        || preg_match('#/\.#', $relative) === 1;
+}
+
+function archivewiki_safe_document_path($path)
+{
+    if ($path === '' || $path[0] !== '/' || str_starts_with($path, '//') ||
+        preg_match('/[\x00-\x1f\x7f]/', $path) ||
+        str_contains($path, '\\') || str_contains($path, '..') ||
+        archivewiki_private_path(preg_replace('#/+#', '/', $path))) {
+        return false;
+    }
+    // Check the nearest existing ancestor, including script paths followed
+    // by PATH_INFO. Even an allowed URL must not resolve through a symlink
+    // into private wiki storage or outside the document root.
+    $root = realpath($_SERVER['DOCUMENT_ROOT'] ?? '');
+    if ($root === false) return false;
+    $candidate = $root . $path;
+    while ($candidate !== $root) {
+        $resolved = realpath($candidate);
+        if ($resolved !== false) {
+            if ($resolved === $root) return true;
+            if (!str_starts_with($resolved, $root . '/')) return false;
+            return !archivewiki_private_path(substr($resolved, strlen($root)));
+        }
+        if (is_link($candidate)) return false; // dangling link or unresolved target
+        $parent = dirname($candidate);
+        if ($parent === $candidate || ($parent !== $root && !str_starts_with($parent, $root . '/'))) {
+            return false;
+        }
+        $candidate = $parent;
+    }
+    return true;
+}
+
 
 function archivewiki_valid_password_reset_token($token)
 {
@@ -54,9 +95,8 @@ function archivewiki_is_password_reset_asset($path, $host)
 }
 
 if (!in_array($host, ['127.0.0.1', 'localhost'], true)
-    || strpos($path, '..') !== false
-    || preg_match('#^/(data|conf|bin|inc|vendor)(/|$)#', $path)
-    || preg_match('#/\.#', $path)) {
+    || !str_starts_with($uri, '/') || str_starts_with($uri, '//')
+    || !archivewiki_safe_document_path($path)) {
     http_response_code(403);
     echo 'Forbidden';
     return true;

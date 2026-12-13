@@ -217,14 +217,27 @@
       }
     }
 
+    function visualDraftReady(showFeedback, forSave) {
+      // The visual editor may have an invalid field that cannot yet be written
+      // to DokuWiki text. Never report such input as safely persisted.
+      if (typeof window.archivewikiVisualDraftReady !== "function") return true;
+      try { return window.archivewikiVisualDraftReady(showFeedback, forSave) === true; }
+      catch (_) {
+        reportOutcome("The visual editor could not prepare all your writing. Keep this page open and copy your text before leaving.");
+        return false;
+      }
+    }
+
     async function saveBeforeLeaving() {
       do {
-        if (!await saveUntilCurrent()) return false;
+        if (!visualDraftReady(true) || !await saveUntilCurrent() || !visualDraftReady(true)) return false;
         var fields = formFields(["id", "sectok"]);
         fields.set("release", "1");
         // A fresh anonymous session needs the old editing lock released to recover the draft right away.
         try { await requestDraft(fields); } catch (_) {}
-        // A keystroke may arrive while the release request is in flight.
+        // A keystroke may arrive while the release request is in flight,
+        // including an invalid value excluded from the serialized wiki text.
+        if (!visualDraftReady(true)) return false;
       } while (editor.value !== savedText);
       return true;
     }
@@ -234,6 +247,7 @@
       leaving = true;
       saveBeforeLeaving().then(function (saved) {
         leaving = false;
+        if (!saved) schedule();
         action(saved);
       });
     };
@@ -271,10 +285,16 @@
       var submitter = event.submitter || (clickedSubmitter && clickedSubmitter.form === submittedForm ? clickedSubmitter : null);
       var isSave = submittedForm === form && submitter && submitter.name === "do[save]";
       var isCancel = submittedForm === form && submitter && submitter.name === "do[cancel]";
-      if (isCancel && cancelPrompt && !cancelConfirmed && (hasDraft || saving || editor.value !== savedText)) {
+      if (isCancel && cancelPrompt && !cancelConfirmed &&
+          (!visualDraftReady(false) || hasDraft || saving || editor.value !== savedText)) {
         event.preventDefault();
         event.stopImmediatePropagation();
         cancelPrompt.show();
+        return;
+      }
+      if (!isCancel && !visualDraftReady(true, isSave)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
         return;
       }
       if (!saving && editor.value === savedText) return;
@@ -282,6 +302,10 @@
       event.stopImmediatePropagation();
 
       function submit() {
+        if (!isCancel && !visualDraftReady(true, isSave)) {
+          schedule();
+          return;
+        }
         replaying = true;
         try {
           if (typeof submittedForm.requestSubmit === "function") {

@@ -234,12 +234,14 @@ test("input composition starts a title lookup after the text is committed", () =
   assert.equal(new URL(app.requests[0].url, "http://localhost").searchParams.get("q"), "日本");
 });
 
-test("full-text result labels use the visible page title without changing the destination", async () => {
+test("the same page in title and text results has distinct visible labels without changing the destination", async () => {
   const id = matches[0].id;
   const href = "/doku.php?" + new URLSearchParams({ id, s: "family" });
   const quick = { title: id, href, textContent: "note_2026-12-05_130000_aabbccdd" };
   const full = { ...quick };
   const sparse = { title: "project:start", href: "/doku.php?id=project:start", textContent: "start" };
+  quick.closest = selector => selector === ".search_quickhits" ? {} : null;
+  full.closest = () => null;
   const app = fixture({ searchResults: [quick, full, sparse] });
   assert.equal(app.fullTextQuery.labels[0].textContent, "Search within pages");
   assert.equal(app.fullTextQuery.labels[0].htmlFor, app.fullTextQuery.id);
@@ -247,8 +249,8 @@ test("full-text result labels use the visible page title without changing the de
   assert.deepEqual(app.requests[0].options.body.getAll("page[]"), [id, sparse.title]);
   app.requests[0].finish([matches[0]]);
   await waitForRequest();
-  assert.equal(quick.textContent, "Family recipe");
-  assert.equal(full.textContent, "Family recipe");
+  assert.equal(quick.textContent, "Family recipe — title match");
+  assert.equal(full.textContent, "Family recipe — page text match");
   assert.equal(full.href, href);
   assert.equal(sparse.textContent, "start");
 });

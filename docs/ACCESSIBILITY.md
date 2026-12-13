@@ -40,3 +40,19 @@ The installed 0.3.0 baseline was inspected with macOS accessibility APIs and rea
 VoiceOver and Voice Control were temporarily enabled in System Settings; their original off state and Voice Control overlay setting were restored. Automated screen/window capture did not expose the spoken VoiceOver captions or Voice Control overlay/recognition reliably; **end-to-end spoken interaction is not yet verified**. This is a test limitation, not a declaration that either feature is broken. Full manual assistive-technology testing on the released build, including dictation, spoken activation, and verification with users of those technologies, remains necessary before making a conformance claim.
 
 The repository's regression tests cover key focus, naming, form, draft, editor, Bible, and file-operation behavior. They supplement rather than replace manual testing.
+
+
+## December 13, 2026: Phase 1–4 re-audit
+
+The installed 0.4.0 release was inspected after its GitHub installer was verified. Keyboard navigation from the startup menu,
+Home skip link, search suggestions and Escape, passage lookup, visual Quick Note and Study Note controls, family-child add/remove
+focus, portfolio table names, file activity dismissal and 200% Home reflow were verified. These checks used existing content
+read-only or unsaved controls; writing and discard behavior was exercised with disposable fixture data.
+
+The corrective 0.4.1 changes add regression coverage for invalid title/tag values that cannot enter the wiki draft,
+including input arriving while a draft check is in progress. The editor retains valid body text while guiding the user to
+correct or clear invalid input. It does not silently label an incomplete visual draft as saved. Repeated search and link
+results receive distinct names; link lookup also has timeout and input-method guidance.
+
+Continue the release testing matrix with both actual VoiceOver speech and actual Voice Control commands. Remote
+accessibility-tree and keyboard checks **do not establish** that those spoken interactions are fully verified.

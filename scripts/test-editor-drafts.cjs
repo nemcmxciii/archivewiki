@@ -292,3 +292,55 @@ test('discard action requires explicit confirmation and defaults focus to Keep',
   discard.click();
   assert.deepEqual(calls, ['delete']);
 });
+
+test('invalid visual fields block navigation even when the serialized draft is unchanged', async () => {
+  const requests = [];
+  const calls = [];
+  let valid = false;
+  const page = openEditor(async (_, { body }) => { requests.push(body.toString()); return saved; });
+  page.window.archivewikiVisualDraftReady = (feedback, saving) => { calls.push([feedback, saving]); return valid; };
+  page.window.archivewikiCheckDraft(1);
+  await settled();
+  assert.deepEqual(page.messages, ['draft:1:blocked']);
+  assert.equal(calls[0][0], true);
+  assert.deepEqual(requests, []);
+  valid = true;
+  page.window.archivewikiCheckDraft(2);
+  await settled();
+  assert.deepEqual(page.messages, ['draft:1:blocked', 'draft:2:saved']);
+  assert.match(requests[0], /release=1/);
+});
+
+test('invalid visual input appearing during lock release prevents navigation', async () => {
+  let finishRelease;
+  let valid = true;
+  const page = openEditor((_, { body }) => body.has('release')
+    ? new Promise(resolve => { finishRelease = resolve; })
+    : Promise.resolve(saved));
+  page.window.archivewikiVisualDraftReady = () => valid;
+  page.window.archivewikiCheckDraft(1);
+  await settled();
+  assert.equal(typeof finishRelease, 'function');
+  valid = false;
+  finishRelease({ ok: true });
+  await settled();
+  assert.deepEqual(page.messages, ['draft:1:blocked']);
+});
+
+test('invalid visual fields stop Save before canceling the pending body autosave', async () => {
+  const writes = [];
+  const page = openEditor(async (_, { body }) => { writes.push(body.get('wikitext')); return saved; });
+  page.editor.value = 'New valid writing';
+  page.editorEvents.input();
+  const calls = [];
+  page.window.archivewikiVisualDraftReady = (feedback, saving) => { calls.push([feedback, saving]); return false; };
+  let prevented = false;
+  const save = { name: 'do[save]', form: page.form };
+  page.pageEvents.submit({ target: page.form, submitter: save,
+    preventDefault() { prevented = true; }, stopImmediatePropagation() {} });
+  assert.equal(prevented, true);
+  assert.deepEqual(calls, [[true, true]]);
+  page.startAutosave();
+  await settled();
+  assert.deepEqual(writes, ['New valid writing']);
+});

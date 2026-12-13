@@ -18,7 +18,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$TEMP_DIR/wiki/lib/exe" "$TEMP_DIR/wiki/lib/tpl/dokuwiki"
+mkdir -p "$TEMP_DIR/wiki/lib/exe" "$TEMP_DIR/wiki/lib/tpl/dokuwiki" "$TEMP_DIR/wiki/data/pages" "$TEMP_DIR/wiki/conf"
+printf 'private synthetic content\n' > "$TEMP_DIR/wiki/data/pages/private.txt"
+printf 'test-only conf\n' > "$TEMP_DIR/wiki/conf/private.txt"
+printf 'external synthetic content\n' > "$TEMP_DIR/external.txt"
+ln -s ../data "$TEMP_DIR/wiki/lib/private-alias"
+ln -s "$TEMP_DIR/external.txt" "$TEMP_DIR/wiki/lib/external-alias.txt"
+ln -s "$TEMP_DIR/wiki/data/pages/private.txt" "$TEMP_DIR/wiki/lib/private-file.txt"
 printf '<?php echo "reset-route-ok";\n' > "$TEMP_DIR/wiki/doku.php"
 printf '<?php echo "css-route-ok";\n' > "$TEMP_DIR/wiki/lib/exe/css.php"
 printf '<?php echo "media-route-ok";\n' > "$TEMP_DIR/wiki/lib/exe/fetch.php"
@@ -70,5 +76,9 @@ expect_status 200 --request POST --data "do=resendpwd&token=$RESET_TOKEN" "$BASE
 expect_status 403 -H 'Host: example.com' "$RESET_URL"
 expect_status 302 --cookie-jar "$TEMP_DIR/cookies" "$BASE_URL/doku.php?aw=$LAUNCH_TOKEN"
 expect_status 200 --cookie "$TEMP_DIR/cookies" "$BASE_URL/doku.php"
+for path in /data/pages/private.txt /DATA/pages/private.txt /CONF/private.txt /%64ata/pages/private.txt /%2Fdata/pages/private.txt //data/pages/private.txt /lib/private-alias/pages/private.txt /lib/private-file.txt /lib/external-alias.txt; do
+  expect_status 403 --path-as-is --cookie "$TEMP_DIR/cookies" "$BASE_URL$path"
+done
+expect_status 200 --cookie "$TEMP_DIR/cookies" "$BASE_URL/lib/tpl/dokuwiki/style.css"
 
-echo "Password-reset router checks passed."
+echo "Password-reset and protected document-path router checks passed."

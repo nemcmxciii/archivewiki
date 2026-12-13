@@ -49,7 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           version="$(bash scripts/version.sh version)"
-          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
           if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF" != "refs/tags/v$version" ]]; then
             echo "Tag $GITHUB_REF must match app version v$version" >&2
             exit 1
@@ -59,6 +59,8 @@ jobs:
         run: bash scripts/test-fetch-deps.sh
       - name: Test app versioning
         run: bash scripts/test-version.sh
+      - name: Test PHP release publication gates
+        run: bash scripts/test-release-gates.sh
       - name: Verify lockfile
         run: cargo test --locked
       - name: Test editing and search
@@ -123,22 +125,22 @@ jobs:
         id: package
         run: |
           set -euo pipefail
-          [[ "$(bash scripts/version.sh version)" == "$APP_VERSION" ]]
-          [[ "$APP_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$(bash scripts/version.sh version)" == "$APP_VERSION" ]] || exit 1
+          [[ "$APP_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
           artifact="$(bash scripts/version.sh artifact)"
-          [[ "$artifact" == "ArchiveWiki-v$APP_VERSION-macOS-arm64.dmg" ]]
+          [[ "$artifact" == "ArchiveWiki-v$APP_VERSION-macOS-arm64.dmg" ]] || exit 1
           source_sha="$(git rev-parse HEAD)"
-          [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
           test -s "dist/$artifact"
           test -s "dist/$artifact.sha256"
-          bash scripts/verify-dmg.sh "dist/$artifact" "$APP_VERSION" "$(bash scripts/version.sh build)" "$source_sha"
+          bash scripts/verify-dmg.sh "dist/$artifact" "$APP_VERSION" "$(bash scripts/version.sh build)" "$source_sha" dist/ArchiveWiki.app
           mkdir release-assets
           cp "dist/$artifact" "dist/$artifact.sha256" release-assets/
           (
             cd release-assets
             sha256="$(shasum -a 256 "$artifact" | awk '{print $1}')"
-            [[ "$sha256" =~ ^[0-9a-f]{64}$ ]]
-            [[ "$(cat "$artifact.sha256")" == "$sha256  $artifact" ]]
+            [[ "$sha256" =~ ^[0-9a-f]{64}$ ]] || exit 1
+            [[ "$(cat "$artifact.sha256")" == "$sha256  $artifact" ]] || exit 1
             shasum -a 256 -c "$artifact.sha256"
             echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
           )
@@ -175,16 +177,15 @@ jobs:
       - name: Verify the downloaded installer and tag metadata
         run: |
           set -euo pipefail
-          [[ "$APP_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          [[ "$GITHUB_REF" == "refs/tags/v$APP_VERSION" ]]
-          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$APP_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
+          [[ "$GITHUB_REF" == "refs/tags/v$APP_VERSION" ]] || exit 1
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]] || exit 1
           artifact="ArchiveWiki-v$APP_VERSION-macOS-arm64.dmg"
           cd release-assets
-          test -f "$artifact"
-          test -f "$artifact.sha256"
-          [[ "$(find . -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" == 2 ]]
-          [[ "$(cat "$artifact.sha256")" == "$EXPECTED_SHA256  $artifact" ]]
+          [[ -f "$artifact" && ! -L "$artifact" && -f "$artifact.sha256" && ! -L "$artifact.sha256" ]] || exit 1
+          [[ "$(find . -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" == 2 ]] || exit 1
+          [[ "$(cat "$artifact.sha256")" == "$EXPECTED_SHA256  $artifact" ]] || exit 1
           printf '%s  %s\n' "$EXPECTED_SHA256" "$artifact" | sha256sum -c -
       - name: Create, verify, and publish a new permanent release
         env:
@@ -209,8 +210,8 @@ jobs:
               if [[ "$type" == commit ]]; then
                 [[ "$sha" == "$SOURCE_SHA" ]] || return 1
                 status="$(gh api "$api/compare/$SOURCE_SHA...main" --jq '.status')"
-                [[ "$status" == identical || "$status" == ahead ]]
-                return
+                [[ "$status" == identical || "$status" == ahead ]] || return 1
+                return 0
               fi
               [[ "$type" == tag ]] || return 1
               object="$(gh api "$api/git/tags/$sha" --jq '.object')"
@@ -254,7 +255,7 @@ jobs:
             --title "ArchiveWiki $APP_VERSION" --notes-file release-notes.md
           draft="$(releases_for_tag)"
           release_id="$(jq -er 'select(length == 1 and .[0].draft == true) | .[0].id' <<< "$draft")"
-          [[ "$release_id" =~ ^[0-9]+$ ]]
+          [[ "$release_id" =~ ^[0-9]+$ ]] || exit 1
           checksum_sha="$(sha256sum "release-assets/$artifact.sha256" | awk '{print $1}')"
           uploaded="$(gh api "$api/releases/$release_id/assets")"
           jq -e --arg dmg "$artifact" --arg checksum "$artifact.sha256" \

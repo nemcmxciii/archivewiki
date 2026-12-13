@@ -43,7 +43,7 @@ fetch_archive() {
     return
   fi
   echo "    downloading expected source archive for $cache"
-  curl --proto '=https' --proto-redir '=https' --retry 2 -fsSL "$url" -o "$destination"
+  curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 --retry 2 -fsSL "$url" -o "$destination"
   [[ "$(file_digest "$destination")" == "$digest" ]] || fail "Download failed SHA-256 verification"
   # Only publish a new cached archive after verifying its expected digest.
   cp "$destination" "$WORK/cache-update"
@@ -102,7 +102,7 @@ elif [[ "$PHP_EXPECTED_VERSION" == "$LOCKED_PHP_VERSION" ]]; then
   # Even a mirror of the default version must serve the pinned archive.
   PHP_EXPECTED_DIGEST="$LOCKED_PHP_SHA256"
 else
-  PHP_EXPECTED_DIGEST="$(curl --proto '=https' --proto-redir '=https' -fsSL "https://api.github.com/repos/$PHP_REPO/releases/tags/php-$PHP_EXPECTED_VERSION" | python3 -c '
+  PHP_EXPECTED_DIGEST="$(curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 -fsSL "https://api.github.com/repos/$PHP_REPO/releases/tags/php-$PHP_EXPECTED_VERSION" | python3 -c '
 import json, sys
 version = sys.argv[1]
 release = json.load(sys.stdin)

@@ -71,7 +71,7 @@
       <div class="announcement" role="status" aria-atomic="true"></div>
       <details hidden>
         <summary>File activity</summary>
-        <ul aria-label="File operations" hidden></ul>
+        <ul role="list" aria-label="File operations" hidden></ul>
         <p class="empty" hidden>No file activity.</p>
       </details>`;
     const panel = root.querySelector("details");

@@ -58,7 +58,7 @@ jobs:
             echo "A valid official PHP source SHA-256 is required" >&2
             exit 1
           }
-          [[ "$(uname -m)" == arm64 ]]
+          [[ "$(uname -m)" == arm64 ]] || exit 1
       - name: Install build tools
         run: |
           set -euo pipefail
@@ -67,24 +67,24 @@ jobs:
       - name: Download and verify the pinned builder
         run: |
           set -euo pipefail
-          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 \
+          curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 --retry 3 \
             "https://github.com/crazywhalecc/static-php-cli/releases/download/$SPC_VERSION/spc-macos-aarch64.tar.gz" \
             -o spc.tar.gz
           printf '%s  spc.tar.gz\n' "$SPC_SHA256" | shasum -a 256 -c -
-          [[ "$(tar -tzf spc.tar.gz)" == spc ]]
+          [[ "$(tar -tzf spc.tar.gz)" == spc ]] || exit 1
           tar -xzf spc.tar.gz spc
           chmod +x spc
-          [[ "$(./spc --version)" == "StaticPHP $SPC_VERSION" ]]
+          [[ "$(./spc --version)" == "StaticPHP $SPC_VERSION" ]] || exit 1
       - name: Verify and extract the PHP release sources
         run: |
           set -euo pipefail
-          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 \
+          curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 --retry 3 \
             "https://www.php.net/distributions/php-$PHP_VERSION.tar.xz" \
             -o php-source.tar.xz
           printf '%s  php-source.tar.xz\n' "$PHP_SOURCE_SHA256" | shasum -a 256 -c -
           # StaticPHP 3.0.0 uses custom-local directories in place, but its PHP
           # extraction and extension hooks still require SOURCE_PATH/php-src.
-          [[ ! -e source/php-src && ! -L source/php-src ]]
+          [[ ! -e source/php-src && ! -L source/php-src ]] || exit 1
           mkdir -p source/php-src
           tar -xJf php-source.tar.xz -C source/php-src --strip-components=1
           grep -Fxq "#define PHP_VERSION \"$PHP_VERSION\"" source/php-src/main/php_version.h
@@ -144,7 +144,7 @@ jobs:
             $1 == "cmd" { command = $2 }
             $1 == "minos" || (command == "LC_VERSION_MIN_MACOSX" && $1 == "version") { print $2 }
           ')"
-          [[ "$minimum" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          [[ "$minimum" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || exit 1
           awk -v min="$minimum" 'BEGIN { split(min, parts, "."); exit !(parts[1] < 12 || (parts[1] == 12 && parts[2] == 0 && parts[3] == 0)) }'
           "$binary" -n -v
           echo "version=$actual" >> "$GITHUB_OUTPUT"
@@ -156,7 +156,7 @@ jobs:
           cp buildroot/bin/php package/php
           archive="php-$PHP_VERSION-cli-macos-aarch64.tar.gz"
           COPYFILE_DISABLE=1 tar -C package -czf "release-assets/$archive" php
-          [[ "$(tar -tzf "release-assets/$archive")" == php ]]
+          [[ "$(tar -tzf "release-assets/$archive")" == php ]] || exit 1
           (
             cd release-assets
             shasum -a 256 "$archive" > "$archive.sha256"
@@ -194,23 +194,58 @@ jobs:
       - name: Verify release archive checksum
         run: |
           set -euo pipefail
-          [[ "$PHP_VERSION" =~ ^[1-9][0-9]*\.[0-9]+\.[0-9]+$ ]]
-          [[ "$PHP_SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]]
-          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$PHP_VERSION" =~ ^[1-9][0-9]*\.[0-9]+\.[0-9]+$ ]] || exit 1
+          [[ "$PHP_SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]] || exit 1
+          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]] || exit 1
           cd release-assets
           archive="php-$PHP_VERSION-cli-macos-aarch64.tar.gz"
-          [[ "$(cat "$archive.sha256")" == "$EXPECTED_SHA256  $archive" ]]
+          [[ -f "$archive" && ! -L "$archive" && -f "$archive.sha256" && ! -L "$archive.sha256" ]] || exit 1
+          [[ "$(find . -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" == 2 ]] || exit 1
+          [[ "$(cat "$archive.sha256")" == "$EXPECTED_SHA256  $archive" ]] || exit 1
           printf '%s  %s\n' "$EXPECTED_SHA256" "$archive" | sha256sum -c -
-      - name: Publish a new PHP release without replacing any existing tag
+      - name: Create, verify, and publish a new PHP dependency release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
           tag="php-$PHP_VERSION"
-          archive="release-assets/php-$PHP_VERSION-cli-macos-aarch64.tar.gz"
-          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" |
+          filename="php-$PHP_VERSION-cli-macos-aarch64.tar.gz"
+          archive="release-assets/$filename"
+          api="repos/$GITHUB_REPOSITORY"
+          releases_for_tag() {
+            gh api --paginate "$api/releases?per_page=100" |
+              jq -cs --arg tag "$tag" '[.[][] | select(.tag_name == $tag)]'
+          }
+          gh api "$api/git/matching-refs/tags/$tag" |
             jq -e --arg ref "refs/tags/$tag" 'all(.[]; .ref != $ref)' > /dev/null
+          existing="$(releases_for_tag)"
+          [[ "$existing" == '[]' ]] || {
+            echo "A release or draft for $tag already exists; refusing to replace it." >&2
+            exit 1
+          }
           gh release create "$tag" "$archive" "$archive.sha256" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --latest=false \
             --title "PHP $PHP_VERSION (static, macOS arm64, with pdo_sqlite)" \
             --notes "Built with StaticPHP $SPC_VERSION (SHA-256: $SPC_SHA256) and official PHP source tar.xz (SHA-256: $PHP_SOURCE_SHA256). Source commit: $GITHUB_SHA. SHA-256 for the archive is attached."
+          draft="$(releases_for_tag)"
+          release_id="$(jq -er --arg sha "$GITHUB_SHA" 'select(length == 1 and .[0].draft == true and .[0].target_commitish == $sha) | .[0].id' <<< "$draft")"
+          [[ "$release_id" =~ ^[0-9]+$ ]] || exit 1
+          checksum_sha="$(sha256sum "$archive.sha256" | awk '{print $1}')"
+          uploaded="$(gh api "$api/releases/$release_id/assets")"
+          jq -e --arg name "$filename" --arg checksum "$filename.sha256" \
+            --arg archive_sha "sha256:$EXPECTED_SHA256" --arg checksum_sha "sha256:$checksum_sha" '
+              length == 2 and
+              ([.[] | select(.name == $name and .state == "uploaded" and .digest == $archive_sha)] | length == 1) and
+              ([.[] | select(.name == $checksum and .state == "uploaded" and .digest == $checksum_sha)] | length == 1)
+            ' <<< "$uploaded" >/dev/null
+          # A draft may create its tag now or when published; any existing exact
+          # tag must point to the same source commit, never a different target.
+          gh api "$api/git/matching-refs/tags/$tag" |
+            jq -e --arg ref "refs/tags/$tag" --arg sha "$GITHUB_SHA" '
+              [.[] | select(.ref == $ref)] | length <= 1 and all(.[]; .object.type == "commit" and .object.sha == $sha)
+            ' >/dev/null
+          # Publish only the verified draft; dependency releases are not the
+          # application's latest release. Failed checks leave the draft private.
+          gh api --method PATCH "$api/releases/$release_id" -F draft=false -f make_latest=false |
+            jq -e --arg tag "$tag" '.draft == false and .tag_name == $tag' >/dev/null
