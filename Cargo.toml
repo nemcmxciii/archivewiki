@@ -10,7 +10,7 @@ wry = "0.58"
 muda = "0.22"
 global-hotkey = "0.6"
 anyhow = "1"
-dirs = "5"
+dirs = "7"
 libc = "0.2"
 icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
 sha2 = "0.10"
