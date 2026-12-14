@@ -24,8 +24,9 @@ Third-party plugin license files (LICENSE or COPYING) are kept inside their fold
 are original project code; their GPL-2.0 license is stated above.
 Third-party plugins were downloaded from their default branches on 2026-11-17. Each bundled plugin's revision date is listed in its `plugin.info.txt`.
 
-The GPL components mean that if you share a built copy of ArchiveWiki with anyone else, you should also make the corresponding source
-available (this repository does that) and keep these notices. For purely personal use on your own Mac nothing more is required.
+Bundled components retain their own license terms. Redistribution requires reviewing their applicable notices and corresponding-source requirements for the exact versions being distributed, including libraries statically linked into PHP and transitive native dependencies. This list is a starting inventory, not a complete software bill of materials or a legal determination of redistribution compliance.
+
+The original desktop application does not currently declare a project-wide license in this repository. The GPL-2.0 entries above apply to the listed plugins, not automatically to every project file. Public repository visibility alone is not a general license to redistribute or modify original application code. The maintainer should select and document a project license after reviewing dependencies and intended distribution. See [GitHub licensing guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository).
 
 ## ZIP reader license
 

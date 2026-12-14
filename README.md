@@ -4,7 +4,17 @@ ArchiveWiki is a native macOS app for running one or more independent DokuWiki s
 static PHP runtime, so you don't need to install PHP, a database server, Electron, or Node. Reading and editing your local
 wiki works offline; online updates, extension downloads, and email delivery depend on internet/network access.
 
-**Requirements:** Apple silicon (arm64) and macOS 12 or later.
+**Requirements:** Apple silicon (arm64) and macOS 12 or later. Normal use does not require developer tools.
+
+## Start here
+
+- [User Guide](docs/USER_GUIDE.md) — step-by-step tasks for new users; in ArchiveWiki use **Help → User Guide (Offline)** or the same link on the startup menu. The bundled, accessible HTML guide opens locally in the default browser without navigating away from your wiki.
+- [Installation and updates](docs/INSTALLATION.md) — download, verify, update and recover an installation. For normal use, choose the official permanent GitHub release, not a local development build.
+- [Backup and recovery](docs/BACKUP_AND_RECOVERY.md) — protect and restore each separate wiki.
+- [Accessibility statement and evaluation](docs/ACCESSIBILITY.md) — features, practical workflows, feedback, standards and known limitations.
+- [Security policy](SECURITY.md) — update and privacy guidance and safe vulnerability reporting.
+- [Developer guide](docs/DEVELOPMENT.md) and [Contributing](CONTRIBUTING.md) — architecture, tests and releases.
+- [Changelog](CHANGELOG.md) and [Third-party notices](THIRD_PARTY_NOTICES.md) — changes and licensing status.
 
 ## Contents
 
@@ -43,7 +53,7 @@ To verify the download, put both files in the same folder, open Terminal in that
 the exact one you downloaded):
 
 ```bash
-shasum -a 256 -c ArchiveWiki-v0.5.0-macOS-arm64.dmg.sha256
+shasum -a 256 -c ArchiveWiki-v0.6.0-macOS-arm64.dmg.sha256
 ```
 
 Continue only when the checksum reports `OK`. Quit any running copy of ArchiveWiki, open the DMG, drag the app to
@@ -71,7 +81,7 @@ before bundling to use a different app icon; rerunning the branding generator re
 DokuWiki comes from `vendor/dokuwiki.tar` (release "Mort" 2026-07-14d, requires PHP 8.2+). To use a different release,
 update the pinned version and checksum and replace that tar (top folder `dokuwiki/`).
 If the tar is absent, the script downloads the release pinned in `dependencies.lock`.
-Dev run: `./scripts/fetch-deps.sh && cargo run --locked`.
+For a safe, isolated debug run, use the [development guide](docs/DEVELOPMENT.md). Do not run against your only personal archive.
 
 ## Versioning and releases
 
@@ -88,7 +98,7 @@ Maintainer release process:
 1. Update the package version and Cargo lockfile and add a changelog entry. Submit the changes in a pull request to `main`.
 2. Wait for **ArchiveWiki dependency review**, **ArchiveWiki validation**, and **ArchiveWiki build** to pass, with the branch
    up to date. Merge the pull request; never bypass the required checks or push directly to `main`.
-3. Fetch the updated `main` and create the matching version tag on its tested commit (for example, `v0.5.0`).
+3. Fetch the updated `main` and create the matching version tag on its tested commit (for example, `v0.6.0`).
    Push only that tag. The tag build runs validation again and verifies that the source is on `main` and the tag matches
    the package version.
 4. Build verification mounts the candidate read-only and compares its files with the trusted staged app, including
@@ -156,7 +166,7 @@ DokuWiki version.
 - An always-visible in-app toolbar provides **Back**, **Forward**, **Refresh**, and **Wiki Menu** to see your named wiki choices and return to the current page. If you were writing, the draft check runs before changing views.
   On a wiki page, press Tab from the start of the page to reveal **Skip to content**, then press Enter to go directly to the page.
   Menus: Edit (copy/paste), View (Startup Menu, Home, Back/Forward, Reload), File (Manage Wikis, Print,
-  **Back Up & Restore**, Show Wiki Folder).
+  **Back Up & Restore**, Show Wiki Folder), Help (**User Guide (Offline)**).
 - Logs: `php-server.log` in the Application Support folder.
 
 ## Access and passwords
@@ -365,6 +375,8 @@ bash scripts/fetch-deps.sh
 bash scripts/test-fetch-deps.sh
 bash scripts/test-version.sh
 bash scripts/test-release-gates.sh
+python3 scripts/render-user-guide.py --check
+python3 scripts/test-user-guide.py
 ./resources/php scripts/test-genealogy.php
 bash scripts/test-genealogy-webkit.sh
 bash scripts/test-search-webkit.sh
@@ -414,6 +426,10 @@ For keyboard, VoiceOver, Voice Control, cognitive accessibility, and enlarged-te
 To regenerate reading metadata offline, run `python3 scripts/generate-bible-layout.py /path/to/WEB.zip`. The generator verifies
 the checksum of the USFX file inside the archive against the bundled edition. The publisher’s current download may be a newer edition. The layout
 check uses the metadata already in the repository.
+
+## Licensing and distribution status
+
+The repository does not yet declare a project-wide license for the original desktop application. Bundled components retain their respective license terms, including the project Genealogy and Portfolio plugins identified in the [third-party notices](THIRD_PARTY_NOTICES.md). Public source visibility does not by itself provide a general license to modify or redistribute original code. License selection and a full native-library/third-party inventory require maintainer review; no new rights are asserted by this documentation. See [GitHub licensing guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository). Current builds are ad-hoc signed and not notarized; Developer ID distribution remains a future milestone.
 
 ## Notes
 - Plugins/templates can be installed from the DokuWiki admin UI or by dropping them in `wiki/lib/plugins/`.

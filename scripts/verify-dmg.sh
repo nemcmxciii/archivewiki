@@ -70,6 +70,10 @@ doku_version_file="$app/Contents/Resources/dokuwiki/VERSION"
 [[ -f "$doku_version_file" && ! -L "$doku_version_file" ]] || fail 'missing or linked DokuWiki VERSION'
 [[ "$(awk 'NR == 1 {print $1}' "$doku_version_file")" == "$LOCKED_DOKUWIKI_VERSION" ]] || fail 'incorrect bundled DokuWiki version'
 
+guide="$app/Contents/Resources/ArchiveWiki User Guide.html"
+[[ -f "$guide" && ! -L "$guide" ]] || fail 'missing or linked offline user guide'
+cmp -s "$guide" "$ROOT/docs/USER_GUIDE.html" || fail 'offline user guide differs from the checked-in source output'
+
 if [[ -n "$staged" ]]; then
   # CI provides its own trusted, freshly built app. Compare all regular paths
   # and file bytes before checking the trusted PHP runtime. Without this arg

@@ -3,6 +3,15 @@
 All notable changes to versioned ArchiveWiki releases are documented here. Versions follow [Semantic Versioning](https://semver.org/).
 The project is in active 0.x development; the initial entries summarize earlier untagged development builds.
 
+## [0.6.0] — 2026-12-13
+
+### Documentation and help
+
+- Added the beginner User Guide with task-specific walkthroughs, installation and update instructions, a security policy, contribution guidelines, and a developer/release guide.
+- Added an offline, terminal-style User Guide from the startup menu and macOS Help menu. It opens a bundled static HTML document in the default browser without leaving the current wiki or editor. The Markdown source and rendered guide are checked in CI and installer verification.
+- Expanded the accessibility statement and evaluation matrix with cognitive-accessibility practices, practical assistive-technology guidance, documented test evidence and candid limitations. Full spoken interaction and formal WCAG/ATAG conformance remain unverified.
+- Clarified application licensing, distribution and third-party inventory status without selecting or implying a project-wide license. Existing runtime pins, wiki content, backups and the app theme are unchanged.
+
 ## [0.5.0] — 2026-12-13
 
 ### Workflow consistency and usability
@@ -86,3 +95,5 @@ First versioned macOS application release.
 [0.4.1]: https://github.com/nemcmxciii/archivewiki/releases/tag/v0.4.1
 
 [0.5.0]: https://github.com/nemcmxciii/archivewiki/releases/tag/v0.5.0
+
+[0.6.0]: https://github.com/nemcmxciii/archivewiki/releases/tag/v0.6.0
