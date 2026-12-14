@@ -2,3 +2,5 @@
 /build
 /dist
 /resources
+
+__pycache__/

@@ -22,6 +22,7 @@ if commit="$(git rev-parse --verify HEAD 2>/dev/null)" && [[ "$commit" =~ ^[a-f0
   fi
 fi
 bash scripts/fetch-deps.sh
+python3 scripts/render-user-guide.py --check
 cargo build --release --locked
 
 APP="dist/ArchiveWiki.app"
@@ -30,6 +31,7 @@ cp target/release/archivewiki "$APP/Contents/MacOS/"
 cp resources/php "$APP/Contents/Resources/php"
 cp -R resources/dokuwiki "$APP/Contents/Resources/dokuwiki"
 cp THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
+cp docs/USER_GUIDE.html "$APP/Contents/Resources/ArchiveWiki User Guide.html"
 # Curated DokuWiki plugins (copied into the wiki once on first launch)
 mkdir -p "$APP/Contents/Resources/plugins"
 cp -R vendor/plugins/. "$APP/Contents/Resources/plugins/"

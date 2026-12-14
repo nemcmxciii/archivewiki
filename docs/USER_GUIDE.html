@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>ArchiveWiki User Guide</title>
+<style>
+:root { color-scheme: dark; --bg: #101b13; --panel: #17281b; --ink: #d5efd1; --muted: #b2d6ad; --link: #c9f7bd; --line: #58955c; --focus: #e2ffb8; }
+@media (prefers-color-scheme: light) { :root { color-scheme: light; --bg: #f4f9f1; --panel: #e3efdf; --ink: #182d18; --muted: #355435; --link: #164b1b; --line: #517752; --focus: #1c4c20; } }
+* { box-sizing: border-box; }
+html { scroll-behavior: auto; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+main { max-width: 76ch; margin: 0 auto; padding: 1.25rem clamp(.85rem, 4vw, 2rem) 3rem; }
+header { border-bottom: 1px solid var(--line); margin-bottom: 1rem; }
+.brand { font-size: .9rem; color: var(--muted); letter-spacing: .05em; }
+h1, h2, h3 { line-height: 1.3; }
+h1 { font-size: 1.75rem; margin: .45rem 0 .8rem; }
+h2 { font-size: 1.3rem; margin: 2rem 0 .8rem; padding-bottom: .3em; border-bottom: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 1rem 0 .4rem; }
+p { margin: .65rem 0; }
+ul, ol { padding-inline-start: 1.6rem; }
+li { margin: .3rem 0; }
+a { color: var(--link); text-decoration: underline; text-underline-offset: .18rem; }
+a:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+nav { border: 1px solid var(--line); background: var(--panel); padding: .6rem 1rem; }
+nav h2 { margin: .3rem 0; border: 0; }
+nav ul { margin: .4rem 0; }
+nav a { display: inline-block; padding-block: .15rem; }
+code { background: var(--panel); padding: .15em .2em; font: inherit; }
+.skip { position: absolute; top: .5rem; left: .5rem; padding: .4rem; background: var(--panel); transform: translateY(-200%); }
+.skip:focus { transform: none; }
+footer { margin-top: 2rem; border-top: 1px solid var(--line); padding-top: 1rem; color: var(--muted); }
+@media print { :root { color-scheme: light; --bg: #fff; --panel: #fff; --ink: #111; --link: #111; --muted: #444; --line: #555; } nav, .skip { display: none; } main { max-width: none; padding: 0; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#guide-title">Skip to guide</a>
+<main id="guide" aria-labelledby="guide-title">
+<header><p class="brand">ARCHIVEWIKI / HELP</p><h1 id="guide-title" tabindex="-1">ArchiveWiki User Guide</h1><p>This guide is available offline. Internet links open only if you choose them.</p></header>
+<nav id="contents" aria-labelledby="contents-heading"><h2 id="contents-heading">Contents</h2><ul>
+<li><a href="#start-here">Start here</a></li>
+<li><a href="#install-or-update-archivewiki">Install or update ArchiveWiki</a></li>
+<li><a href="#open-or-create-a-wiki">Open or create a wiki</a></li>
+<li><a href="#find-your-way-around">Find your way around</a></li>
+<li><a href="#capture-a-thought-with-quick-note">Capture a thought with Quick Note</a></li>
+<li><a href="#continue-a-draft">Continue a draft</a></li>
+<li><a href="#organize-and-find-notes">Organize and find notes</a></li>
+<li><a href="#write-a-journal-entry">Write a journal entry</a></li>
+<li><a href="#study-the-bible">Study the Bible</a></li>
+<li><a href="#record-family-history">Record family history</a></li>
+<li><a href="#build-a-portfolio-or-reference-archive">Build a portfolio or reference archive</a></li>
+<li><a href="#make-and-verify-backups">Make and verify backups</a></li>
+<li><a href="#make-the-app-more-comfortable-and-private">Make the app more comfortable and private</a></li>
+<li><a href="#if-something-goes-wrong">If something goes wrong</a></li>
+</ul></nav>
+<p>ArchiveWiki is a private, local wiki for keeping notes, records, research and Scripture study on your Mac. You can read and write without an internet connection. Start with one task; you do not need to learn wiki formatting or set up every section before using it.</p>
+<h2 id="start-here">Start here</h2>
+<ul>
+<li>To begin writing, open your wiki and choose <strong>File → New Note</strong>.</li>
+<li>To find a page, choose <strong>View → Search Archive</strong>.</li>
+<li>To protect your work, choose <strong>File → Back Up &amp; Restore → Back Up Now</strong> and wait for a verified result.</li>
+<li>To return to this guide, choose <strong>Help → User Guide (Offline)</strong>. The guide opens in your browser without closing the wiki or leaving the page you are editing.</li>
+</ul>
+<h2 id="install-or-update-archivewiki">Install or update ArchiveWiki</h2>
+<p>ArchiveWiki supports Apple silicon Macs and macOS 12 or later. To check, choose Apple menu → About This Mac. The current releases use ad-hoc signing, not Apple Developer ID signing or notarization.</p>
+<ol>
+<li>Open the <a href="https://github.com/nemcmxciii/archivewiki/releases/latest">official ArchiveWiki releases</a> and download the versioned Mac installer (DMG) and its matching SHA-256 checksum.</li>
+<li>Verify the checksum before opening the DMG. The <a href="https://github.com/nemcmxciii/archivewiki/blob/main/docs/INSTALLATION.md">installation guide</a> explains the verification step for beginners.</li>
+<li>For an update, make a verified backup of each wiki you use, then quit ArchiveWiki normally.</li>
+<li>Open the verified DMG and drag ArchiveWiki into Applications. Choose Replace only if updating the existing ArchiveWiki app.</li>
+<li>Open ArchiveWiki from Applications. Wait while it prepares any necessary wiki update.</li>
+</ol>
+<p>If macOS warns about the installer, pause and verify its source. See <a href="https://support.apple.com/en-us/102445">Apple&#x27;s guidance</a>. Do not turn off Gatekeeper or install an unverified download. Your wiki files and backups are stored separately from the application.</p>
+<h2 id="open-or-create-a-wiki">Open or create a wiki</h2>
+<p>A wiki is a collection of related pages and files. Each ArchiveWiki profile is separate and only one wiki opens at a time.</p>
+<ol>
+<li>At the startup menu, choose <strong>Continue with</strong> your wiki, select a different named wiki, or choose <strong>Create your first wiki</strong>.</li>
+<li>For a new wiki, choose a recognizable name and follow the setup screen. Select who can read or edit it. Sign-in is required for the default closed access setting.</li>
+<li>Keep your account credentials somewhere safe. If the app says <strong>Finish setting up</strong> a wiki, its setup has not been completed yet.</li>
+<li>To switch later, choose <strong>Wiki Menu</strong> in the toolbar or <strong>File → Manage Wikis → Switch Wiki</strong>. Choose the other wiki or <strong>Return to</strong> the current wiki to stay on your page.</li>
+</ol>
+<p>Creating or importing a separate wiki does not replace your existing one. Deleting a wiki removes that wiki&#x27;s local pages and settings permanently, so make a verified backup first and read the confirmation carefully.</p>
+<h2 id="find-your-way-around">Find your way around</h2>
+<ul>
+<li><strong>Home</strong> is your starting page. You can return with View → Home or Shift-Command-H.</li>
+<li><strong>Archive index</strong> lists the main sections. On a narrow window, open its disclosure button to see the links.</li>
+<li><strong>Back</strong>, <strong>Forward</strong>, and <strong>Refresh</strong> are in the toolbar. <strong>Wiki Menu</strong> returns to the named wiki choices.</li>
+<li>On a long page, open <strong>On this page</strong> to jump between headings.</li>
+<li>Use <strong>View → Page Size</strong> to make text larger, up to 200%. Command-0 resets it to 100%. Choose <strong>View → Appearance</strong> for light, dark or match macOS.</li>
+</ul>
+<p>Use Tab and Shift-Tab to move between controls. Enter follows links and Space activates buttons. The first Tab on a wiki page exposes Skip to content. At the startup menu and archive index, the arrow keys move between links. The active wiki&#x27;s name appears in the window title.</p>
+<h2 id="capture-a-thought-with-quick-note">Capture a thought with Quick Note</h2>
+<p>Use a Quick Note when you want to write something now and decide where it belongs later.</p>
+<ol>
+<li>Choose <strong>File → New Note</strong>, or press Shift-Command-N.</li>
+<li>Type in <strong>Note body</strong>. Add an optional title; if it is empty the note uses a date-and-time title.</li>
+<li>Use the formatting buttons for common formatting, or open <strong>Writing prompts</strong> if you need a starting idea. Choose Link to a page to connect this note to another page.</li>
+<li>Choose <strong>Preview</strong> to see the page as a reader. <strong>Return to editing</strong> puts focus back in the writing area.</li>
+<li>Choose <strong>Save</strong> to publish the note in your local Journal. You can edit it again later.</li>
+</ol>
+<p>The visual editor is suitable for standard text and common formatting. If the app cannot preserve advanced markup visually, use the wiki editor. Both modes edit the same page. A preview is not a publication.</p>
+<h2 id="continue-a-draft">Continue a draft</h2>
+<p>A draft is unpublished writing. When <strong>Draft saved</strong> appears, the app has stored the valid text it can preserve. It is not yet a saved wiki page.</p>
+<ol>
+<li>On Home, look under <strong>Resume a draft</strong>.</li>
+<li>Choose <strong>Continue draft</strong> to resume writing. If the saved page changed while you were writing, review the comparison and choose the appropriate action.</li>
+<li>Complete the text and choose <strong>Save</strong>.</li>
+</ol>
+<p>ArchiveWiki checks draft persistence when leaving many editing workflows. If a title or tag is invalid, correct it or clear that field before leaving, even if your body text has been saved as a draft. <strong>Cancel editing</strong> asks before discarding unsaved writing. Choose Keep editing if you are unsure. A saved page remains unchanged when you discard its draft.</p>
+<h2 id="organize-and-find-notes">Organize and find notes</h2>
+<p>A Quick Note starts in Journal. To move a saved note to another section, choose <strong>File this note</strong>, select a destination and choose <strong>Move note</strong>. Review the confirmation and check the new location. The destination section&#x27;s access rules apply; the move preserves revision history and updates wiki links.</p>
+<p>To create a regular named page, use the title field on Home. Enter the title and use the create/open action. An existing title opens the saved page rather than replacing it.</p>
+<ol>
+<li>Choose <strong>View → Search Archive</strong> or Command-K. Type part of a page title.</li>
+<li>Choose a matching page. Tab or Down Arrow moves to suggestions, and Escape closes them without clearing the query. Choose <strong>Find page titles</strong> or Down Arrow to show them again.</li>
+<li>Choose <strong>Search page text</strong> or press Enter to look for words inside pages. Use the expandable Search Tools filters to narrow by word matching, section, date or sort order.</li>
+</ol>
+<h2 id="write-a-journal-entry">Write a journal entry</h2>
+<p>Choose <strong>File → Today&#x27;s Journal Entry</strong>, or press Shift-Command-J. It opens today&#x27;s entry in the editor. On the Journal page, choose a category and a writing prompt, then <strong>Use this prompt</strong> to add it after existing writing in today&#x27;s entry. You can create custom prompts for that wiki. Save the entry when ready.</p>
+<h2 id="study-the-bible">Study the Bible</h2>
+<p>Open <strong>WEB Study Bible</strong> in the archive index. Scripture text is bundled for offline reading.</p>
+<ol>
+<li>Use passage lookup to enter a reference such as John 3:16–18.</li>
+<li>Open the selected passage. Read its literary layout, chapter navigation and available translation notes.</li>
+<li>Follow the study-note action for the passage to begin a note. Use the guided writing areas and optional topic tags.</li>
+<li>Preview and save the note. Return to Study notes or follow the passage backlink to continue reading.</li>
+</ol>
+<p>Use the Study notes directory to browse saved notes. Choose a topic tag to connect notes with related themes. Scripture text and personal study notes are separate; verify references and interpretation using your own preferred study resources.</p>
+<h2 id="record-family-history">Record family history</h2>
+<p>Open <strong>Genealogy</strong>. A Family Group Sheet brings a family unit, relationships, people and sources together. Person pages retain individual facts and research notes.</p>
+<ol>
+<li>Start a Family Group Sheet, or use the people directory to find an existing person.</li>
+<li>Select existing people by name or create new people as needed. Add the children, relationship types and source details you know.</li>
+<li>Check that each person is the one you intended. Existing person records remain unchanged unless you opt to update them.</li>
+<li>Save the sheet. Follow person or family links, and return to the People or Family Group Sheets directory.</li>
+</ol>
+<p>Keep citations for birth, death and relationship information. If you do not know a fact, leave it blank rather than guessing. Keep sensitive living-person details private. Family Group Sheets, rather than genealogy charts, are the primary workflow.</p>
+<h2 id="build-a-portfolio-or-reference-archive">Build a portfolio or reference archive</h2>
+<p>Open <strong>Portfolio</strong> for the profile&#x27;s organized records, such as experience, education and credentials, and residential history. Follow the relevant form or record-creation link, enter the facts you wish to keep, review them and save. A saved record can return to its relevant profile section.</p>
+<p>Use <strong>Reference</strong> for sources, documents and longer-lived information you want to retrieve later. Link relevant wiki pages rather than duplicating the same information in several places. Use DokuWiki&#x27;s media tools to attach files; keep the original important files in a separate backup.</p>
+<h2 id="make-and-verify-backups">Make and verify backups</h2>
+<p>A backup is a portable copy of one wiki. It is separate from the installer and includes saved pages, media, revisions, configuration and recoverable drafts. An unsaved keystroke cannot be backed up.</p>
+<ol>
+<li>Save your work first and choose <strong>File → Back Up &amp; Restore → Back Up Now</strong>.</li>
+<li>Wait for <strong>Verified backup saved</strong> in File activity. Choose Show in Finder to locate the ZIP and matching checksum. Keep them together.</li>
+<li>Choose <strong>Backup Status</strong> to check daily backup settings. Daily backups run only while the app is open, and new automatic backups rotate.</li>
+<li>Choose <strong>Verify Backup</strong> and select a previous ZIP. Do not use a backup that fails verification.</li>
+<li>Keep another verified copy on encrypted separate storage. An ordinary ZIP is not encrypted, so do not share it publicly.</li>
+</ol>
+<p>Before replacing a wiki, practice recovering to a separate named wiki using <strong>Import Backup as New Wiki</strong>. Restoring into the active wiki intentionally replaces its data and settings. Only restore a backup from a trusted source. Read the <a href="https://github.com/nemcmxciii/archivewiki/blob/main/docs/BACKUP_AND_RECOVERY.md">backup and recovery guide</a> before attempting a full restore.</p>
+<h2 id="make-the-app-more-comfortable-and-private">Make the app more comfortable and private</h2>
+<ul>
+<li>Use your preferred Page Size, appearance mode and macOS accessibility settings.</li>
+<li>Choose <strong>File → Require Touch ID or Password</strong> if you want the optional ArchiveWiki app lock; <strong>Lock Now</strong> locks immediately and you can set an inactivity interval.</li>
+<li>The app lock is not file encryption. Keep your Mac account protected, use FileVault and encrypted backups for private material.</li>
+<li>macOS VoiceOver and Voice Control are available through System Settings → Accessibility. ArchiveWiki&#x27;s keyboard and accessible control behavior has been tested, but end-to-end spoken interaction is not yet verified. See the <a href="https://github.com/nemcmxciii/archivewiki/blob/main/docs/ACCESSIBILITY.md">accessibility statement</a> for known limitations and the testing guide.</li>
+</ul>
+<h2 id="if-something-goes-wrong">If something goes wrong</h2>
+<ul>
+<li><strong>I can&#x27;t find a page:</strong> Try a shorter title, Search page text, or the archive index. Check the window title to make sure you opened the intended wiki.</li>
+<li><strong>My writing is missing:</strong> Check Home&#x27;s Resume a draft section, then the saved page and its revision history. Do not discard a draft before reviewing it.</li>
+<li><strong>A backup or update failed:</strong> Keep your current wiki and existing verified backup. Read the error, check free storage, and do not repeatedly restore an uncertain copy.</li>
+<li><strong>The archive won&#x27;t open:</strong> Quit normally and reopen the verified installed app. If it still fails, preserve your backups and local data. Do not reset, delete or replace wiki folders to troubleshoot.</li>
+<li><strong>A control is hard to use:</strong> Try Tab, Shift-Tab, Enter, the Page Size setting, or the alternate writing mode when appropriate.</li>
+</ul>
+<p>For non-sensitive bugs and accessibility feedback, use the <a href="https://github.com/nemcmxciii/archivewiki/issues">ArchiveWiki issue tracker</a> and include the app version, macOS version and steps using made-up data. Never share private pages, backups, passwords, drafts, session tokens or identifying screenshots. For security concerns, follow the <a href="https://github.com/nemcmxciii/archivewiki/blob/main/SECURITY.md">security policy</a> rather than posting vulnerability details publicly.</p>
+<footer><a href="#contents">Back to contents</a><p>Return to your ArchiveWiki window when you are ready to continue.</p></footer>
+</main>
+</body>
+</html>

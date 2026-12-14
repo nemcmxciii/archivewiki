@@ -1050,6 +1050,7 @@ const STARTUP_HTML: &str = r##"<!doctype html>
   </div>
   <footer class="aw-dos-note">
     <span>Tab to actions &nbsp; ↑↓ Move &nbsp; Enter Open</span>
+    <a href="archivewiki://startup/help">User Guide (Offline)</a>
     <a class="aw-dos-quit" href="archivewiki://startup/quit">Quit ArchiveWiki</a>
   </footer>
 </main>
@@ -4424,6 +4425,39 @@ fn resource_dir() -> Result<PathBuf> {
     bail!("Bundled PHP runtime not found. Run scripts/fetch-deps.sh first.")
 }
 
+/// The guide has no wiki data and is part of the signed app resources. For a
+/// debug source checkout only, use the checked-in, reproducibly generated guide.
+fn user_guide_path(resources: &Path, source_guide: Option<&Path>) -> Result<PathBuf> {
+    let bundled = resources.join("ArchiveWiki User Guide.html");
+    for candidate in std::iter::once(bundled.as_path()).chain(source_guide) {
+        if fs::symlink_metadata(candidate).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0) {
+            return Ok(candidate.to_owned());
+        }
+    }
+    bail!("The offline user guide could not be found. Reinstall ArchiveWiki from a verified release, or regenerate the guide in a development checkout.")
+}
+
+fn open_user_guide() -> Result<()> {
+    let resources = resource_dir()?;
+    #[cfg(debug_assertions)]
+    let source_guide = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/USER_GUIDE.html"));
+    #[cfg(not(debug_assertions))]
+    let source_guide = None::<PathBuf>;
+    let guide = user_guide_path(&resources, source_guide.as_deref())?;
+    // Open the local static document in the default HTML viewer; do not navigate
+    // away from the current Wiki WebView or initiate a network request.
+    if !Command::new("/usr/bin/open").arg(guide).status().context("could not open the offline user guide")?.success() {
+        bail!("macOS could not open the offline user guide. Check the default HTML application and try again.");
+    }
+    Ok(())
+}
+
+fn show_user_guide() {
+    if let Err(error) = open_user_guide() {
+        alert(&format!("The user guide could not be opened.\n\n{error:#}"));
+    }
+}
+
 // ---------------------------------------------------------------- wiki files
 
 /// A binary copied out of a downloaded app can carry the "downloaded from the internet" flag and an
@@ -5526,7 +5560,7 @@ fn startup_action(url: &str, startup_page: bool) -> Option<&str> {
         return None;
     }
     let profile = action.strip_prefix("open/").is_some_and(|id| id == DEFAULT_WIKI_ID || valid_wiki_profile_id(id));
-    (profile || matches!(action, "create" | "import" | "continue" | "quit")).then_some(action)
+    (profile || matches!(action, "create" | "import" | "continue" | "help" | "quit")).then_some(action)
 }
 
 fn initial_wiki_route(configured: bool, login: bool) -> &'static str {
@@ -7560,7 +7594,10 @@ fn build_menu(
     let window = Submenu::new("Window", true);
     window.append_items(&[&PredefinedMenuItem::minimize(None), &PredefinedMenuItem::maximize(None)])?;
 
-    menu.append_items(&[&app, &file, &edit, &view, &window])?;
+    let help = Submenu::new("Help", true);
+    help.append(&MenuItem::with_id("userguide", "User Guide (Offline)…", true, None))?;
+
+    menu.append_items(&[&app, &file, &edit, &view, &window, &help])?;
     Ok((menu, auto_item, backup_item, MenuState {
         require: lock_require,
         idle: idle_items,
@@ -7926,6 +7963,7 @@ fn run() -> Result<()> {
                         alert(&format!("The wiki import could not be started.\n\n{e:#}"));
                     }
                 }
+                "help" => show_user_guide(),
                 "quit" => {
                     server.stop();
                     *control_flow = ControlFlow::Exit;
@@ -8176,6 +8214,7 @@ fn run() -> Result<()> {
                 }
             }
             Event::UserEvent(UserEvent::Menu(ev)) => match ev.id.0.as_str() {
+                "userguide" => show_user_guide(),
                 "quit" => {
                     server.stop();
                     *control_flow = ControlFlow::Exit;
@@ -9625,6 +9664,23 @@ mod tests {
     }
 
     #[test]
+    fn offline_help_requires_a_regular_file_and_prefers_bundle() {
+        let root = std::env::temp_dir().join(format!("archivewiki-help-{}", super::random_token()));
+        std::fs::create_dir_all(&root).unwrap();
+        let bundle = root.join("ArchiveWiki User Guide.html");
+        let source = root.join("source.html");
+        assert!(super::user_guide_path(&root, None).is_err());
+        std::fs::write(&source, "<!doctype html><h1>Guide</h1>").unwrap();
+        assert_eq!(super::user_guide_path(&root, Some(&source)).unwrap(), source);
+        std::os::unix::fs::symlink(&source, &bundle).unwrap();
+        assert!(super::user_guide_path(&root, None).is_err());
+        std::fs::remove_file(&bundle).unwrap();
+        std::fs::write(&bundle, "<!doctype html><h1>Bundled guide</h1>").unwrap();
+        assert_eq!(super::user_guide_path(&root, Some(&source)).unwrap(), bundle);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn startup_routes_new_wikis_to_setup_and_existing_wikis_to_the_login_page() {
         assert_eq!(initial_wiki_route(false, false), "/install.php");
         assert_eq!(initial_wiki_route(false, true), "/install.php");
@@ -9642,6 +9698,8 @@ mod tests {
         assert_eq!(startup_action("archivewiki://startup/open/default?x=y", true), None);
         assert_eq!(startup_action("archivewiki://startup/create", true), Some("create"));
         assert_eq!(startup_action("archivewiki://startup/continue", true), Some("continue"));
+        assert_eq!(startup_action("archivewiki://startup/help", true), Some("help"));
+        assert_eq!(startup_action("archivewiki://startup/help", false), None);
         assert_eq!(startup_action("archivewiki://startup/menu", false), Some("menu"));
         assert_eq!(startup_action("archivewiki://startup/open", false), None);
         assert_eq!(startup_action("archivewiki://startup/unknown", true), None);
@@ -9674,6 +9732,7 @@ mod tests {
         };
         let first_launch = startup_html(&default, std::slice::from_ref(&default), false, "fixture-token");
         assert!(first_launch.contains("class=\"aw-dos-window\""));
+        assert!(first_launch.contains("href=\"archivewiki://startup/help\">User Guide (Offline)"));
         assert!(first_launch.contains("var startupToken = \"fixture-token\";"));
         assert!(first_launch.contains("--aw-terminal-background: #101b13"));
         assert!(first_launch.contains("data-selected"));
